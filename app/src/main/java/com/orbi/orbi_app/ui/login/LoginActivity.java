@@ -196,7 +196,8 @@ public class LoginActivity extends AppCompatActivity {
                 if (response.isSuccessful() && response.body() != null) {
                     String token = response.body().getAccessToken();
                     String driverName = email.split("@")[0];
-                    sessionManager.saveSession(email, token, driverName);
+                    String userId = SessionManager.extractUserIdFromJwt(token);
+                    sessionManager.saveSession(email, token, driverName, userId);
                     Toast.makeText(LoginActivity.this, R.string.login_success, Toast.LENGTH_SHORT).show();
                     navigateToHome();
                 } else if (response.code() == 401) {

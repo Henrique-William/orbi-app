@@ -212,6 +212,50 @@ public class Route implements Serializable {
         return formatDurationSeconds(completedDurationSeconds);
     }
 
+    /**
+     * Formata a estimativa da rota conforme o padrão:
+     * - Menor que 60m: formato em minutos ("45 min")
+     * - Passou de 60m: formato de hora ("1h", "1h 15min")
+     * - Passou de 24h: formato de dias ("1d", "1d 2h", "1d 2h 15min")
+     */
+    public static String formatEstimateMinutes(long totalMinutes) {
+        long safe = Math.max(0L, totalMinutes);
+        if (safe < 60L) {
+            return String.format(Locale.getDefault(), "%d min", safe);
+        }
+
+        long days = safe / 1440L;
+        long rem = safe % 1440L;
+        long hours = rem / 60L;
+        long mins = rem % 60L;
+
+        if (days >= 1L) {
+            StringBuilder sb = new StringBuilder();
+            sb.append(days).append("d");
+            if (hours > 0L) {
+                sb.append(" ").append(hours).append("h");
+            }
+            if (mins > 0L) {
+                sb.append(" ").append(mins).append("min");
+            }
+            return sb.toString();
+        }
+
+        if (mins == 0L) {
+            return String.format(Locale.getDefault(), "%dh", hours);
+        }
+        return String.format(Locale.getDefault(), "%dh %dmin", hours, mins);
+    }
+
+    public static String formatEstimateSeconds(long totalSeconds) {
+        long minutes = Math.max(1L, Math.round(totalSeconds / 60.0));
+        return formatEstimateMinutes(minutes);
+    }
+
+    public String getFormattedEstimatedDuration() {
+        return formatEstimateMinutes(getEstimatedDurationMinutes());
+    }
+
     public static String formatDurationSeconds(long totalSeconds) {
         long safe = Math.max(0L, totalSeconds);
         if (safe < 60L) {

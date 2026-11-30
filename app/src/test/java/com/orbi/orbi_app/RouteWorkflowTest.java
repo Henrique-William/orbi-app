@@ -205,4 +205,26 @@ public class RouteWorkflowTest {
         assertTrue(routeInProgress.areAllWaypointsHandled());
         // Deve exibir: "Concluir rota"
     }
+
+    @Test
+    public void testFormatEstimateMinutesPatterns() {
+        // Menos de 60m: formato em minutos
+        assertEquals("15 min", Route.formatEstimateMinutes(15));
+        assertEquals("45 min", Route.formatEstimateMinutes(45));
+        assertEquals("59 min", Route.formatEstimateMinutes(59));
+
+        // A partir de 60m: formato em horas
+        assertEquals("1h", Route.formatEstimateMinutes(60));
+        assertEquals("1h 15min", Route.formatEstimateMinutes(75));
+        assertEquals("2h", Route.formatEstimateMinutes(120));
+        assertEquals("2h 5min", Route.formatEstimateMinutes(125));
+
+        // A partir de 24h: formato em dias
+        assertEquals("1d", Route.formatEstimateMinutes(1440));
+        assertEquals("1d 1h", Route.formatEstimateMinutes(1500));
+        assertEquals("1d 1h 15min", Route.formatEstimateMinutes(1515));
+        assertEquals("1d 45min", Route.formatEstimateMinutes(1485));
+        assertEquals("2d", Route.formatEstimateMinutes(2880));
+        assertEquals("3d 5h", Route.formatEstimateMinutes(3 * 1440 + 5 * 60));
+    }
 }

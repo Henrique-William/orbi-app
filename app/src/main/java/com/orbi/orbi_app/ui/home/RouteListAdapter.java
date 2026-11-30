@@ -65,7 +65,6 @@ public class RouteListAdapter extends RecyclerView.Adapter<RouteListAdapter.Rout
         private final TextView tvRouteStatus;
         private final TextView tvTotalStops;
         private final TextView tvEstimatedTime;
-        private final TextView tvCompletedTime;
         private final TextView tvProgressLabel;
         private final LinearProgressIndicator progressBarRoute;
 
@@ -76,7 +75,6 @@ public class RouteListAdapter extends RecyclerView.Adapter<RouteListAdapter.Rout
             tvRouteStatus = itemView.findViewById(R.id.tvRouteStatus);
             tvTotalStops = itemView.findViewById(R.id.tvTotalStops);
             tvEstimatedTime = itemView.findViewById(R.id.tvEstimatedTime);
-            tvCompletedTime = itemView.findViewById(R.id.tvCompletedTime);
             tvProgressLabel = itemView.findViewById(R.id.tvProgressLabel);
             progressBarRoute = itemView.findViewById(R.id.progressBarRoute);
         }
@@ -89,24 +87,14 @@ public class RouteListAdapter extends RecyclerView.Adapter<RouteListAdapter.Rout
 
             int total = route.getTotalWaypoints();
             int completed = route.getCompletedWaypoints();
-            int minutes = route.getEstimatedDurationMinutes();
             String stops = context.getResources().getQuantityString(R.plurals.route_stops_count, total, total);
             String displayName = route.getDisplayName();
+            String formattedEstimate = route.getFormattedEstimatedDuration();
 
             tvRouteCode.setText(displayName);
             tvTotalStops.setText(stops);
-            tvEstimatedTime.setText(context.getString(R.string.route_duration, minutes));
-
-            if (tvCompletedTime != null) {
-                if (route.isCompletedDurationRecorded()) {
-                    tvCompletedTime.setVisibility(View.VISIBLE);
-                    tvCompletedTime.setText(context.getString(
-                            R.string.route_completed_duration,
-                            route.getFormattedCompletedDuration()
-                    ));
-                } else {
-                    tvCompletedTime.setVisibility(View.GONE);
-                }
+            if (tvEstimatedTime != null) {
+                tvEstimatedTime.setText(context.getString(R.string.route_duration, formattedEstimate));
             }
 
             tvProgressLabel.setText(context.getString(R.string.route_progress_fraction, completed, total));
@@ -114,7 +102,7 @@ public class RouteListAdapter extends RecyclerView.Adapter<RouteListAdapter.Rout
 
             // Um único anúncio coerente para leitores de tela
             cardRoute.setContentDescription(context.getString(R.string.cd_route_card,
-                    displayName, context.getString(style.label), stops, minutes, completed, total));
+                    displayName, context.getString(style.label), stops, formattedEstimate, completed, total));
 
             cardRoute.setOnClickListener(v -> {
                 if (listener != null) listener.onRouteClick(route);

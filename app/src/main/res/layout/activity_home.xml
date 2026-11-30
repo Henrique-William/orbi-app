@@ -116,6 +116,24 @@
                 tools:itemCount="3"
                 tools:listitem="@layout/item_route_card" />
 
+            <!-- Estado de Carregamento Skeleton -->
+            <LinearLayout
+                android:id="@+id/layoutSkeleton"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="24dp"
+                android:visibility="gone">
+
+                <include layout="@layout/item_route_card_skeleton" />
+
+                <include layout="@layout/item_route_card_skeleton" />
+
+                <include layout="@layout/item_route_card_skeleton" />
+            </LinearLayout>
+
             <!-- Estado vazio -->
             <LinearLayout
                 android:id="@+id/layoutEmptyState"

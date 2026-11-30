@@ -3,6 +3,7 @@ package com.orbi.orbi_app.data;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.text.TextUtils;
 import android.util.Base64;
 
 import org.json.JSONObject;
@@ -64,7 +65,17 @@ public class SessionManager {
     }
 
     public String getDriverUserId() {
-        return preferences.getString(KEY_DRIVER_USER_ID, "");
+        String userId = preferences.getString(KEY_DRIVER_USER_ID, "");
+        if (TextUtils.isEmpty(userId)) {
+            String token = getAuthToken();
+            if (!TextUtils.isEmpty(token)) {
+                userId = extractUserIdFromJwt(token);
+                if (!TextUtils.isEmpty(userId)) {
+                    preferences.edit().putString(KEY_DRIVER_USER_ID, userId).apply();
+                }
+            }
+        }
+        return userId;
     }
 
     public String getAuthToken() {

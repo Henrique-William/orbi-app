@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.animation.AlphaAnimation;
+import android.view.animation.Animation;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -52,6 +54,8 @@ public class HomeActivity extends AppCompatActivity {
     private SwipeRefreshLayout swipeRefreshHome;
     private RecyclerView rvRoutes;
     private LinearLayout layoutEmptyState;
+    private LinearLayout layoutSkeleton;
+    private Animation skeletonPulseAnimation;
 
     private RouteListAdapter adapter;
     private SessionManager sessionManager;
@@ -74,16 +78,21 @@ public class HomeActivity extends AppCompatActivity {
         swipeRefreshHome = findViewById(R.id.swipeRefreshHome);
         rvRoutes = findViewById(R.id.rvRoutes);
         layoutEmptyState = findViewById(R.id.layoutEmptyState);
+        layoutSkeleton = findViewById(R.id.layoutSkeleton);
 
         // Edge-to-edge: cabeçalho abaixo da status bar; lista rola por trás da barra de navegação
         InsetsUtils.applyPadding(rootLayout, InsetsUtils.TOP | InsetsUtils.HORIZONTAL, false);
         InsetsUtils.applyPadding(rvRoutes, InsetsUtils.BOTTOM, false);
         InsetsUtils.applyPadding(layoutEmptyState, InsetsUtils.BOTTOM, false);
+        InsetsUtils.applyPadding(layoutSkeleton, InsetsUtils.BOTTOM, false);
 
         setupHeader();
         setupRecyclerView();
         setupFilters();
         setupSwipeRefresh();
+
+        // Exibe skeleton load inicial imediatamente (sem templates mockados)
+        showSkeleton(true);
     }
 
     @Override
@@ -135,12 +144,15 @@ public class HomeActivity extends AppCompatActivity {
     private void syncWithOrbiApi(boolean showFeedback) {
         if (showFeedback) {
             swipeRefreshHome.setRefreshing(true);
+        } else if (adapter == null || adapter.getItemCount() == 0) {
+            showSkeleton(true);
         }
 
         // Chamada real ao endpoint GET /api/route da Orbi API
         repository.fetchRoutesFromApi(this, new RepositoryCallback<List<Route>>() {
             @Override
             public void onSuccess(List<Route> result) {
+                showSkeleton(false);
                 swipeRefreshHome.setRefreshing(false);
                 loadRoutes(currentFilter);
                 if (showFeedback) {
@@ -150,6 +162,7 @@ public class HomeActivity extends AppCompatActivity {
 
             @Override
             public void onError(String message) {
+                showSkeleton(false);
                 swipeRefreshHome.setRefreshing(false);
                 loadRoutes(currentFilter);
                 if (showFeedback) {
@@ -159,6 +172,29 @@ public class HomeActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    private Animation getSkeletonAnimation() {
+        if (skeletonPulseAnimation == null) {
+            skeletonPulseAnimation = new AlphaAnimation(0.35f, 1.0f);
+            skeletonPulseAnimation.setDuration(900);
+            skeletonPulseAnimation.setRepeatMode(Animation.REVERSE);
+            skeletonPulseAnimation.setRepeatCount(Animation.INFINITE);
+        }
+        return skeletonPulseAnimation;
+    }
+
+    private void showSkeleton(boolean show) {
+        if (layoutSkeleton == null) return;
+        if (show) {
+            rvRoutes.setVisibility(View.GONE);
+            layoutEmptyState.setVisibility(View.GONE);
+            layoutSkeleton.setVisibility(View.VISIBLE);
+            layoutSkeleton.startAnimation(getSkeletonAnimation());
+        } else {
+            layoutSkeleton.clearAnimation();
+            layoutSkeleton.setVisibility(View.GONE);
+        }
     }
 
     private void loadRoutes(RouteStatus filter) {

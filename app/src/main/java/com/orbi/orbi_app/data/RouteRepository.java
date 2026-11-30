@@ -77,10 +77,11 @@ public class RouteRepository {
                     List<Route> convertedRoutes = new ArrayList<>();
 
                     for (RouteResponseDto dto : dtos) {
-                        // Filtragem por motorista: exibe rotas atribuídas ao motorista ou não atribuídas se logado
-                        if (!TextUtils.isEmpty(currentDriverUserId) && dto.getDriverInfo() != null) {
-                            String assignedUserId = dto.getDriverInfo().getUserId();
-                            if (!TextUtils.isEmpty(assignedUserId) && !assignedUserId.equalsIgnoreCase(currentDriverUserId)) {
+                        // Filtragem por motorista: exibe SOMENTE rotas atribuídas para ele
+                        if (!TextUtils.isEmpty(currentDriverUserId)) {
+                            if (dto.getDriverInfo() == null
+                                    || TextUtils.isEmpty(dto.getDriverInfo().getUserId())
+                                    || !dto.getDriverInfo().getUserId().equalsIgnoreCase(currentDriverUserId)) {
                                 continue;
                             }
                         }
@@ -667,7 +668,10 @@ public class RouteRepository {
         waypoint.setStatus(WaypointStatus.DELIVERED);
         waypoint.setCompletedAt(System.currentTimeMillis());
         if (route != null) {
-            if (route.areAllWaypointsHandled()) {
+            if (waypoint.isPickupPoint()) {
+                route.setStatus(RouteStatus.IN_PROGRESS);
+            }
+            if (!waypoint.isPickupPoint() && route.areAllWaypointsHandled()) {
                 finalizeRouteCompletion(context, route);
             } else {
                 recalculateAndPersistRouteEstimate(context, route, null, null, null);
