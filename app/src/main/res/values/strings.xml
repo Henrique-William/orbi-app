@@ -40,7 +40,7 @@
     <string name="login_http_error">Não foi possível entrar (erro %1$d). Tente novamente.</string>
     <string name="login_offline_toast">Modo demonstração ativado</string>
     <string name="login_connection_failed_title">Sem conexão com o servidor</string>
-    <string name="login_connection_failed_message">Não foi possível alcançar %1$s.\n\nVerifique sua conexão ou o endereço do servidor. Você também pode continuar no modo demonstração.</string>
+    <string name="login_connection_failed_message">Não foi possível alcançar %1$s.\n\nVerifique sua conexão ou o endereço do servidor.</string>
     <string name="btn_change_server">Trocar servidor</string>
     <string name="btn_demo">Modo demonstração</string>
     <string name="version_label">Versão %1$s</string>
@@ -89,6 +89,7 @@
         <item quantity="other">%1$d paradas</item>
     </plurals>
     <string name="route_duration">~%1$d min</string>
+    <string name="route_completed_duration">Tempo: %1$s</string>
     <string name="route_progress_fraction">%1$d/%2$d</string>
     <string name="cd_route_card">Rota %1$s, %2$s. %3$s, cerca de %4$d minutos. %5$d de %6$d entregas concluídas. Toque para ver detalhes.</string>
 
@@ -97,6 +98,12 @@
     <string name="stat_stops">Paradas</string>
     <string name="stat_completed">Concluídas</string>
     <string name="stat_duration">Estimativa</string>
+    <string name="stat_completed_duration">Tempo de rota</string>
+    <string name="stat_duration_empty">—</string>
+    <string name="edit_route_name_title">Nome da rota</string>
+    <string name="edit_route_name_hint">Ex.: Rota Centro - Manhã</string>
+    <string name="cd_edit_route_name">Definir ou editar nome da rota</string>
+    <string name="route_name_updated">Nome da rota atualizado</string>
     <string name="stops_title">Ordem de entrega</string>
     <string name="cd_route_progress">%1$d por cento concluído</string>
     <string name="btn_start_route">Iniciar rota</string>
@@ -170,15 +177,37 @@
 
     <!-- Novos botões Flat Design e Gestos -->
     <string name="slide_to_deliver">Deslize para concluir entrega</string>
+    <string name="slide_to_start_route_pickup">Começar rota, assim que fazer a retirada</string>
+    <string name="slide_to_finish_return">Concluir chegada e finalizar rota</string>
+    <string name="pickup_completed_route_started">Retirada concluída! Rota iniciada.</string>
+    <string name="return_point_completed">Chegada no ponto de retorno concluída!</string>
     <string name="btn_hold_skip">Pular</string>
-    <string name="btn_hold_skip_hint">Segure 3s para pular</string>
+    <string name="btn_hold_skip_hint">Segure 1s para pular</string>
     <string name="btn_hold_cancel">Cancelar</string>
-    <string name="btn_hold_cancel_hint">Segure 3s para cancelar</string>
+    <string name="btn_hold_cancel_hint">Segure 1s para cancelar</string>
     <string name="reason_schedule_incompatible">Horário de entrega incompatível</string>
     <string name="cd_expand_sheet">Arraste ou toque para expandir informações da rota</string>
     <string name="nav_route_progress_summary">Parada %1$d de %2$d · %3$d concluídas</string>
     <string name="nav_next_stop_preview">Próxima: #%1$02d — %2$s</string>
     <string name="nav_last_stop_preview">Última parada pendente desta rota</string>
+    <string name="nav_next_maneuver_label">A seguir</string>
+    <string name="nav_recipient_label">Cliente / Destinatário</string>
+    <string name="nav_phone_missing">Telefone do destinatário não cadastrado.</string>
+    <string name="nav_speed_default">0</string>
+    <string name="nav_speed_unit">km/h</string>
+    <string name="nav_duration_placeholder">-- min</string>
+    <string name="nav_distance_placeholder">-- km</string>
+    <string name="nav_arrival_placeholder">--:--</string>
+    <string name="nav_metric_separator">·</string>
+    <string name="nav_stop_marker_title">Parada %1$s</string>
+    <string name="nav_maneuver_follow_street">Siga em frente na %1$s</string>
+    <string name="nav_step_distance_m">Em %1$d m</string>
+    <string name="nav_step_distance_km">Em %1$.1f km</string>
+    <string name="nav_distance_m">%1$d m</string>
+    <string name="nav_distance_km">%1$.1f km</string>
+    <string name="nav_duration_min">%1$d min</string>
+    <string name="nav_route_completed_next">Rota concluída! Iniciando próxima rota: %1$s</string>
+    <string name="error_sync_action_failed">Não foi possível sincronizar a ação com o servidor.</string>
 
     <!-- Fim da rota -->
     <string name="all_stops_handled_title">Todas as paradas finalizadas</string>

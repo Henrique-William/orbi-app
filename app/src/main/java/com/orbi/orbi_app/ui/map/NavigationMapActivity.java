@@ -20,7 +20,9 @@ import android.hardware.SensorManager;
 import android.location.Location;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
@@ -203,6 +205,20 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     private SensorEventListener sensorListener;
     private float currentAzimuth = 0f;
 
+    // Contabilização do tempo real de uso durante a tela de navegação
+    private final Handler navigationTimerHandler = new Handler(Looper.getMainLooper());
+    private long lastNavigationTimerTickElapsedMs = 0L;
+    private boolean isCountingNavigationTime = false;
+    private int lastPersistedEstimateSeconds = -1;
+    private final Runnable navigationTimerTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isCountingNavigationTime) return;
+            flushNavigationUsageTimer();
+            navigationTimerHandler.postDelayed(this, 1000L);
+        }
+    };
+
     private final OkHttpClient httpClient = new OkHttpClient();
 
     @Override
@@ -281,6 +297,20 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         btnRadialSkip = findViewById(R.id.btnRadialSkip);
         btnRadialCancel = findViewById(R.id.btnRadialCancel);
         slideConcludeDelivery = findViewById(R.id.slideConcludeDelivery);
+
+        blockTouchPassThrough(cardBottomControls);
+        blockTouchPassThrough(cardTopBanner);
+        blockTouchPassThrough(findViewById(R.id.cardSpeedometer));
+    }
+
+    /**
+     * Impede que toques em áreas "vazias" dos painéis sobrepostos (padding, textos, divisores)
+     * atravessem a UI e movam o mapa por baixo. Os filhos interativos continuam recebendo
+     * os eventos normalmente, pois o listener só é acionado quando nenhum filho consome o toque.
+     */
+    private void blockTouchPassThrough(View overlay) {
+        if (overlay == null) return;
+        overlay.setOnTouchListener((v, event) -> true);
     }
 
     private void setupWindowInsets() {
@@ -335,8 +365,12 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     }
 
     private void setGpsStatus(@androidx.annotation.StringRes int textRes, int dotColor) {
-        tvGpsStatus.setText(textRes);
-        viewGpsDot.setBackgroundTintList(android.content.res.ColorStateList.valueOf(dotColor));
+        if (tvGpsStatus != null) {
+            tvGpsStatus.setText(textRes);
+        }
+        if (viewGpsDot != null) {
+            viewGpsDot.setBackgroundTintList(android.content.res.ColorStateList.valueOf(dotColor));
+        }
     }
 
     /**
@@ -647,7 +681,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
                     if ((fine != null && fine) || (coarse != null && coarse)) {
                         startLocationTracking();
                     } else {
-                        setGpsStatus(R.string.nav_gps_demo, ContextCompat.getColor(this, R.color.nav_action_skip));
+                        setGpsStatus(R.string.nav_gps_acquiring, ContextCompat.getColor(this, R.color.nav_action_skip));
                         useFallbackDriverPosition();
                     }
                 }
@@ -697,6 +731,8 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         // Aplica o estilo personalizado dos JSONs anexos
         applyCustomMapStyle();
         updateMapPadding();
+        hideGoogleWatermark();
+        mapView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> removeGoogleLogoView(mapView));
 
         // Detecta se o usuário arrastou o mapa manualmente para pausar o acompanhamento automático
         googleMap.setOnCameraMoveStartedListener(reason -> {
@@ -802,19 +838,49 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
 
         // 1. Atualizar Informações do Cockpit Inferior e Resumo Expandido da Rota
         tvNavSequence.setText(currentWaypoint.getFormattedSequence());
-        tvNavRecipient.setText(currentWaypoint.getRecipientName());
+        if (currentWaypoint.isPickupPoint()) {
+            tvNavRecipient.setText("Ponto de Partida · Retirada");
+        } else if (currentWaypoint.isReturnPoint()) {
+            tvNavRecipient.setText("Ponto de Chegada · Retorno");
+        } else {
+            tvNavRecipient.setText(currentWaypoint.getRecipientName());
+        }
         tvNavAddress.setText(currentWaypoint.getFullAddress());
         btnCallRecipient.setContentDescription(getString(R.string.cd_call_recipient, currentWaypoint.getRecipientName()));
+
+        // Oculta botões de Skip e Cancel quando o ponto é de Partida (P) ou de Chegada (C)
+        boolean isEndpoint = currentWaypoint.isEndpoint();
+        if (btnRadialSkip != null) {
+            btnRadialSkip.setVisibility(isEndpoint ? View.GONE : View.VISIBLE);
+        }
+        if (btnRadialCancel != null) {
+            btnRadialCancel.setVisibility(isEndpoint ? View.GONE : View.VISIBLE);
+        }
+
         updateExpandedRouteDetails();
 
-        // Atualiza e reinicia o slide de conclusão
+        // Atualiza e reinicia o slide de conclusão conforme o papel do ponto (Partida P, Entrega 1..N ou Chegada C)
         if (slideConcludeDelivery != null) {
-            slideConcludeDelivery.setLabel(getString(R.string.slide_to_deliver));
+            if (currentWaypoint.isPickupPoint()) {
+                slideConcludeDelivery.setLabel(getString(R.string.slide_to_start_route_pickup));
+            } else if (currentWaypoint.isReturnPoint()) {
+                slideConcludeDelivery.setLabel(getString(R.string.slide_to_finish_return));
+            } else {
+                slideConcludeDelivery.setLabel(getString(R.string.slide_to_deliver));
+            }
             slideConcludeDelivery.resetSmoothly();
         }
 
         // 2. Atualizar Banner Superior (Uber Driver Maneuver)
-        tvNavHeading.setText(getString(R.string.nav_heading_to, currentWaypoint.getSequenceOrder()) + " · " + currentWaypoint.getRecipientName());
+        if (tvNavHeading != null) {
+            if (currentWaypoint.isPickupPoint()) {
+                tvNavHeading.setText("Indo para Ponto de Partida (P) · Retirada");
+            } else if (currentWaypoint.isReturnPoint()) {
+                tvNavHeading.setText("Indo para Ponto de Chegada (C) · Retorno");
+            } else {
+                tvNavHeading.setText(getString(R.string.nav_heading_to, currentWaypoint.getDeliveryStopNumber()) + " · " + currentWaypoint.getRecipientName());
+            }
+        }
         tvManeuverInstruction.setText(getString(R.string.nav_maneuver_follow));
         ivManeuverIcon.setImageResource(R.drawable.ic_turn_straight);
         tvManeuverDistance.setText(R.string.nav_calculating);
@@ -833,14 +899,18 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         if (currentRoute == null || currentWaypoint == null) return;
 
         if (tvExpandedRouteCode != null) {
-            String code = !TextUtils.isEmpty(currentRoute.getCode())
-                    ? currentRoute.getCode()
+            String displayName = !TextUtils.isEmpty(currentRoute.getDisplayName())
+                    ? currentRoute.getDisplayName()
                     : "ROTA-ORBI-" + currentRoute.getId();
-            tvExpandedRouteCode.setText(code);
+            tvExpandedRouteCode.setText(displayName);
         }
 
         if (tvExpandedStopStage != null) {
-            if (currentWaypoint.isAtPickup()) {
+            if (currentWaypoint.isPickupPoint()) {
+                tvExpandedStopStage.setText("Ponto de Partida (P) · Retirada");
+            } else if (currentWaypoint.isReturnPoint()) {
+                tvExpandedStopStage.setText("Ponto de Chegada (C) · Retorno");
+            } else if (currentWaypoint.isAtPickup()) {
                 tvExpandedStopStage.setText(R.string.status_wp_at_pickup);
             } else {
                 tvExpandedStopStage.setText(R.string.status_wp_in_transit);
@@ -849,25 +919,37 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
 
         int total = Math.max(1, currentRoute.getTotalWaypoints());
         int completed = currentRoute.getCompletedWaypoints();
-        int currentSeq = currentWaypoint.getSequenceOrder();
 
         if (tvExpandedRouteProgress != null) {
-            tvExpandedRouteProgress.setText(getString(R.string.nav_route_progress_summary, currentSeq, total, completed));
+            if (currentWaypoint.isPickupPoint()) {
+                tvExpandedRouteProgress.setText(String.format(Locale.getDefault(), "Aguardando retirada (P) · %d paradas na rota", total));
+            } else if (currentWaypoint.isReturnPoint()) {
+                tvExpandedRouteProgress.setText(String.format(Locale.getDefault(), "Retorno final (C) · %d/%d paradas concluídas", completed, total));
+            } else {
+                int currentSeq = currentWaypoint.getDeliveryStopNumber();
+                tvExpandedRouteProgress.setText(getString(R.string.nav_route_progress_summary, currentSeq, total, completed));
+            }
         }
 
         if (progressRouteStops != null) {
-            int progressPercent = (int) Math.round(((completed + 0.35) / total) * 100.0);
+            int progressPercent = currentWaypoint.isPickupPoint()
+                    ? 8
+                    : (int) Math.round(((completed + 0.35) / total) * 100.0);
             progressRouteStops.setProgress(Math.max(8, Math.min(100, progressPercent)));
         }
 
         if (tvExpandedNextStop != null) {
             Waypoint nextFollowing = findFollowingPendingWaypoint(currentWaypoint.getDeliveryId());
             if (nextFollowing != null) {
-                tvExpandedNextStop.setText(getString(
-                        R.string.nav_next_stop_preview,
-                        nextFollowing.getSequenceOrder(),
-                        nextFollowing.getFullAddress()
-                ));
+                if (nextFollowing.isReturnPoint()) {
+                    tvExpandedNextStop.setText("Próxima: Chegada (C) — " + nextFollowing.getFullAddress());
+                } else {
+                    tvExpandedNextStop.setText(getString(
+                            R.string.nav_next_stop_preview,
+                            nextFollowing.getDeliveryStopNumber(),
+                            nextFollowing.getFullAddress()
+                    ));
+                }
             } else {
                 tvExpandedNextStop.setText(R.string.nav_last_stop_preview);
             }
@@ -957,10 +1039,15 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
                 .fillColor(0x22DC2626)
                 .zIndex(7f));
 
-        BitmapDescriptor pinIcon = createStopPinDescriptor(currentWaypoint.getSequenceOrder());
+        BitmapDescriptor pinIcon = createStopPinDescriptor(currentWaypoint.getBadgeLabel(), currentWaypoint.isEndpoint(), currentWaypoint.getStatus());
+        String markerTitle = currentWaypoint.isPickupPoint()
+                ? "Ponto de Partida (P)"
+                : currentWaypoint.isReturnPoint()
+                ? "Ponto de Chegada (C)"
+                : "Parada " + currentWaypoint.getFormattedSequence();
         destinationMarker = googleMap.addMarker(new MarkerOptions()
                 .position(currentTargetLatLng)
-                .title("Parada " + currentWaypoint.getFormattedSequence())
+                .title(markerTitle)
                 .snippet(currentWaypoint.getFullAddress())
                 .icon(pinIcon)
                 .zIndex(15f)
@@ -970,8 +1057,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     }
 
     /**
-     * Renderiza todas as demais paradas da rota no mapa (concluídas com check verde e próximas numeradas),
-     * proporcionando visão completa da jornada multi-paradas estilo Uber Driver.
+     * Renderiza todas as demais paradas da rota no mapa (P para Partida, C para Chegada ou P/C se mesmo local, e 1..N para entregas).
      */
     private void renderAllRouteStopMarkers() {
         if (googleMap == null) return;
@@ -981,9 +1067,20 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         routeStopMarkers.clear();
 
         if (currentRoute == null || currentRoute.getWaypoints() == null) return;
+        List<Waypoint> wps = currentRoute.getWaypoints();
+        Waypoint firstWp = !wps.isEmpty() ? wps.get(0) : null;
+        Waypoint lastWp = wps.size() > 1 ? wps.get(wps.size() - 1) : null;
+        boolean sameStartAndEnd = firstWp != null && lastWp != null
+                && firstWp.isPickupPoint() && lastWp.isReturnPoint()
+                && Math.abs(firstWp.getLatitude() - lastWp.getLatitude()) < 0.00015
+                && Math.abs(firstWp.getLongitude() - lastWp.getLongitude()) < 0.00015;
 
-        for (Waypoint wp : currentRoute.getWaypoints()) {
+        for (Waypoint wp : wps) {
             if (currentWaypoint != null && wp.getDeliveryId() == currentWaypoint.getDeliveryId()) {
+                continue;
+            }
+            if (sameStartAndEnd && wp.isReturnPoint() && currentWaypoint != null && !currentWaypoint.isPickupPoint()) {
+                // O marcador P/C já representa Partida e Chegada
                 continue;
             }
             boolean hasCoords = wp.getLatitude() != 0.0 && wp.getLongitude() != 0.0
@@ -991,10 +1088,11 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
             if (!hasCoords) continue;
 
             LatLng pos = new LatLng(wp.getLatitude(), wp.getLongitude());
-            BitmapDescriptor icon = createSecondaryStopPinDescriptor(wp.getSequenceOrder(), wp.getStatus());
+            String label = (sameStartAndEnd && wp.isEndpoint()) ? "P/C" : wp.getBadgeLabel();
+            BitmapDescriptor icon = createSecondaryStopPinDescriptor(label, wp.getStatus(), wp.isEndpoint());
             Marker m = googleMap.addMarker(new MarkerOptions()
                     .position(pos)
-                    .title("Parada " + wp.getFormattedSequence())
+                    .title(wp.isPickupPoint() ? "Ponto de Partida (P)" : wp.isReturnPoint() ? "Ponto de Chegada (C)" : "Parada " + wp.getFormattedSequence())
                     .snippet(wp.getFullAddress())
                     .icon(icon)
                     .zIndex(wp.isTerminal() ? 11f : 13f)
@@ -1066,11 +1164,11 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     private void recenterOnDriver() {
         if (googleMap != null && currentDriverLatLng != null) {
             isOverviewMode = false;
-            LatLng lookAheadTarget = computeOffsetLatLng(currentDriverLatLng, 45.0, currentAzimuth);
+            LatLng lookAheadTarget = computeOffsetLatLng(currentDriverLatLng, 80.0, currentAzimuth);
             CameraPosition cameraPosition = new CameraPosition.Builder()
                     .target(lookAheadTarget)
-                    .zoom(18.2f)
-                    .tilt(52.0f)
+                    .zoom(17.0f)
+                    .tilt(45.0f)
                     .bearing(currentAzimuth)
                     .build();
             googleMap.animateCamera(CameraUpdateFactory.newCameraPosition(cameraPosition), 550, null);
@@ -1078,7 +1176,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     }
 
     /**
-     * Alterna entre a Câmera 3D de Perseguição (Uber Follow Mode) e a Visão Geral 2D da Rota Completa.
+     * Alterna entre a Câmera 3D de Perseguição (Uber Follow Mode) e a Visão Geral 2D da Rota Atual Completa.
      */
     private void toggleRouteOverview() {
         if (googleMap == null) return;
@@ -1105,27 +1203,62 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         if (currentTargetLatLng != null) {
             builder.include(currentTargetLatLng);
             includedCount++;
+        } else if (currentWaypoint != null && currentWaypoint.getLatitude() != 0.0 && currentWaypoint.getLongitude() != 0.0) {
+            builder.include(new LatLng(currentWaypoint.getLatitude(), currentWaypoint.getLongitude()));
+            includedCount++;
         }
-        if (currentRoutePoints != null) {
+        if (currentRoutePoints != null && !currentRoutePoints.isEmpty()) {
             for (LatLng pt : currentRoutePoints) {
                 builder.include(pt);
                 includedCount++;
             }
         }
-        if (currentRoute != null && currentRoute.getWaypoints() != null) {
-            for (Waypoint wp : currentRoute.getWaypoints()) {
-                if (wp.getLatitude() != 0.0 && wp.getLongitude() != 0.0
-                        && !(Math.abs(wp.getLatitude() - (-23.550520)) < 0.0001 && Math.abs(wp.getLongitude() - (-46.633308)) < 0.0001)) {
-                    builder.include(new LatLng(wp.getLatitude(), wp.getLongitude()));
-                    includedCount++;
-                }
-            }
-        }
 
         if (includedCount >= 2) {
             try {
-                googleMap.animateCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), dpToPx(48)), 600, null);
-            } catch (Exception ignored) {
+                LatLngBounds bounds = builder.build();
+                if (bounds.northeast.equals(bounds.southwest)) {
+                    googleMap.animateCamera(CameraUpdateFactory.newLatLngZoom(bounds.getCenter(), 16f), 600, null);
+                } else {
+                    googleMap.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, dpToPx(36)), 600, null);
+                }
+            } catch (Exception e) {
+                if (currentDriverLatLng != null) {
+                    googleMap.animateCamera(CameraUpdateFactory.newLatLngZoom(currentDriverLatLng, 16f), 600, null);
+                }
+            }
+        } else if (currentDriverLatLng != null) {
+            googleMap.animateCamera(CameraUpdateFactory.newLatLngZoom(currentDriverLatLng, 16f), 600, null);
+        }
+    }
+
+    private void hideGoogleWatermark() {
+        if (mapView == null) return;
+        mapView.post(() -> removeGoogleLogoView(mapView));
+        mapView.postDelayed(() -> removeGoogleLogoView(mapView), 500);
+        mapView.postDelayed(() -> removeGoogleLogoView(mapView), 1500);
+    }
+
+    private void removeGoogleLogoView(View v) {
+        if (v == null) return;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                removeGoogleLogoView(vg.getChildAt(i));
+            }
+        } else if (v instanceof ImageView) {
+            Object tag = v.getTag();
+            CharSequence desc = v.getContentDescription();
+            String tagStr = tag != null ? tag.toString() : "";
+            String descStr = desc != null ? desc.toString() : "";
+            if ("GoogleWatermark".equalsIgnoreCase(tagStr)
+                    || "Google".equalsIgnoreCase(descStr)
+                    || descStr.toLowerCase().contains("google")) {
+                v.setVisibility(View.GONE);
+                v.setAlpha(0f);
+                v.setScaleX(0f);
+                v.setScaleY(0f);
+                v.setTranslationY(10000f);
             }
         }
     }
@@ -1570,8 +1703,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         }
 
         currentRoutePoints = trimmedPoints;
-        if (routePolyline != null && routePolylineCasing != null) {
-            routePolylineCasing.setPoints(trimmedPoints);
+        if (routePolyline != null) {
             routePolyline.setPoints(trimmedPoints);
         } else {
             drawSolidPolyline(trimmedPoints);
@@ -1743,9 +1875,9 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     }
 
     /**
-     * Traça a rota com alto contraste estilo Uber Driver / Google Maps Navigation:
-     * contorno azul-marinho escuro espesso (#0A2E70) + núcleo azul intenso (#1A73E8)
-     * + linha pontilhada de calçada (curb line) do fim da via até o pino do endereço.
+     * Traça a rota moderna em estilo Flat Minimalista (Orbi Design System / Uber):
+     * Linha sólida direta com Azul Orbi (#2557D6) e terminação arredondada, sem contorno/casing
+     * para um visual clean e moderno.
      */
     private void drawSolidPolyline(List<LatLng> points) {
         currentRoutePoints = points;
@@ -1753,20 +1885,10 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
 
         clearRoutePolyline();
 
-        routePolylineCasing = googleMap.addPolyline(new PolylineOptions()
-                .addAll(points)
-                .width(28f)
-                .color(0xFF0A2E70) // Contorno azul-marinho profundo de alto contraste
-                .startCap(new RoundCap())
-                .endCap(new RoundCap())
-                .jointType(JointType.ROUND)
-                .geodesic(true)
-                .zIndex(9));
-
         routePolyline = googleMap.addPolyline(new PolylineOptions()
                 .addAll(points)
                 .width(18f)
-                .color(0xFF1A73E8) // Azul vibrante oficial Google Maps Navigation
+                .color(0xFF2557D6) // Azul Orbi oficial (#2557D6)
                 .startCap(new RoundCap())
                 .endCap(new RoundCap())
                 .jointType(JointType.ROUND)
@@ -1783,8 +1905,8 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
                 List<PatternItem> dotPattern = Arrays.asList(new Dot(), new Gap(14f));
                 curbWalkingPolyline = googleMap.addPolyline(new PolylineOptions()
                         .add(lastRoadPoint, currentTargetLatLng)
-                        .width(12f)
-                        .color(0xFF64748B)
+                        .width(10f)
+                        .color(0xFF666666)
                         .pattern(dotPattern)
                         .zIndex(8));
             }
@@ -1809,6 +1931,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     /**
      * Atualiza exclusivamente as métricas do bloco inferior (Duração, Distância Total Restante e Horário de Chegada),
      * sem sobrescrever a instrução ou distância da próxima manobra no banner superior.
+     * Também sincroniza dinamicamente a estimativa total da rota armazenada no Orbi App.
      */
     private void updateBottomSheetMetrics(double distanceMeters, double durationSeconds) {
         double distKm = distanceMeters / 1000.0;
@@ -1825,6 +1948,17 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         }
         tvNavDuration.setText(String.format(Locale.getDefault(), "%d min", durationMinutes));
         tvNavArrivalTime.setText(getString(R.string.nav_arrival_at, arrivalTime));
+
+        // Atualiza dinamicamente a estimativa real da rota (trecho até a parada atual + paradas pendentes seguintes)
+        if (currentRoute != null && currentWaypoint != null && durationSeconds > 0.0) {
+            int subsequentLegsSeconds = currentRoute.calculateSubsequentPendingLegsSeconds(currentWaypoint.getDeliveryId());
+            int totalRemainingRouteSeconds = Math.max(60, (int) Math.round(durationSeconds) + subsequentLegsSeconds);
+            currentRoute.setEstimatedDurationSeconds(totalRemainingRouteSeconds);
+            if (lastPersistedEstimateSeconds < 0 || Math.abs(totalRemainingRouteSeconds - lastPersistedEstimateSeconds) >= 10) {
+                lastPersistedEstimateSeconds = totalRemainingRouteSeconds;
+                repository.updateDynamicRouteEstimate(this, routeId, totalRemainingRouteSeconds);
+            }
+        }
     }
 
     private void updateNavigationEtaUi(float distMeters) {
@@ -1899,14 +2033,24 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         return BitmapDescriptorFactory.fromBitmap(bitmap);
     }
 
-    private BitmapDescriptor createStopPinDescriptor(int sequence) {
+    private BitmapDescriptor createStopPinDescriptor(String label, boolean isEndpoint, WaypointStatus status) {
         int width = 96;
         int height = 118;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
 
+        int pinColor;
+        if (status == WaypointStatus.SKIPPED) {
+            pinColor = 0xFFD97706; // Amarelo/Âmbar para parada pulada
+        } else if ("P".equals(label)) {
+            pinColor = 0xFF2557D6;
+        } else if ("C".equals(label)) {
+            pinColor = 0xFF0A0A0A;
+        } else {
+            pinColor = 0xFFDC2626;
+        }
         Paint pinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pinPaint.setColor(0xFFDC2626); // Vermelho de parada
+        pinPaint.setColor(pinColor);
         pinPaint.setStyle(Paint.Style.FILL);
 
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1933,31 +2077,28 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         canvas.drawCircle(centerX, centerY, 24f, innerCircle);
 
         Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(0xFFDC2626);
-        textPaint.setTextSize(28f);
+        textPaint.setColor(pinColor);
+        textPaint.setTextSize(label != null && label.length() > 2 ? 20f : 27f);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setFakeBoldText(true);
 
         Paint.FontMetrics fontMetrics = textPaint.getFontMetrics();
         float textY = centerY - (fontMetrics.ascent + fontMetrics.descent) / 2f;
-        canvas.drawText(String.valueOf(sequence), centerX, textY, textPaint);
+        canvas.drawText(label != null ? label : "", centerX, textY, textPaint);
 
         return BitmapDescriptorFactory.fromBitmap(bitmap);
     }
 
     /**
-     * Desenha pinos circulares numerados compactos estilo Uber Multi-Stop para as demais paradas da rota:
-     * - Pendentes seguintes: azul-marinho escuro (#0F172A) com borda branca
-     * - Concluídas: verde (#16A34A)
-     * - Puladas/Canceladas: cinza (#64748B)
+     * Desenha pinos circulares compactos para as demais paradas da rota (P, C, P/C ou 1..N).
      */
-    private BitmapDescriptor createSecondaryStopPinDescriptor(int sequence, WaypointStatus status) {
-        int size = 68;
+    private BitmapDescriptor createSecondaryStopPinDescriptor(String label, WaypointStatus status, boolean isEndpoint) {
+        int size = 72;
         Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
 
         float center = size / 2f;
-        float radius = 26f;
+        float radius = 27f;
 
         Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         shadowPaint.setColor(0x33000000);
@@ -1966,43 +2107,61 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         if (status == WaypointStatus.DELIVERED) {
             fillPaint.setColor(0xFF16A34A); // Verde concluído
-        } else if (status == WaypointStatus.SKIPPED || status == WaypointStatus.CANCELLED) {
-            fillPaint.setColor(0xFF64748B); // Cinza pulado/cancelado
+        } else if (status == WaypointStatus.SKIPPED) {
+            fillPaint.setColor(0xFFD97706); // Amarelo/Âmbar vibrante para Parada Pulada
+        } else if (status == WaypointStatus.CANCELLED) {
+            fillPaint.setColor(0xFFDC2626); // Vermelho cancelado
+        } else if ("P".equals(label)) {
+            fillPaint.setColor(0xFF2557D6); // Azul Orbi para Partida
+        } else if ("C".equals(label) || "P/C".equals(label)) {
+            fillPaint.setColor(0xFF0A0A0A); // Carbon Black para Chegada
         } else {
-            fillPaint.setColor(0xFF0F172A); // Azul-marinho Uber para próximas paradas
+            fillPaint.setColor(0xFF0F172A); // Azul-marinho para próximas paradas
         }
         fillPaint.setStyle(Paint.Style.FILL);
         canvas.drawCircle(center, center, radius, fillPaint);
 
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        borderPaint.setColor(Color.WHITE);
+        borderPaint.setColor(status == WaypointStatus.SKIPPED ? 0xFFFEF3C7 : ("P/C".equals(label) ? 0xFF2557D6 : Color.WHITE));
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(4f);
         canvas.drawCircle(center, center, radius, borderPaint);
 
         Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         textPaint.setColor(Color.WHITE);
-        textPaint.setTextSize(22f);
+        textPaint.setTextSize(label != null && label.length() > 2 ? 17f : 22f);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setFakeBoldText(true);
 
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textY = center - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(String.valueOf(sequence), center, textY, textPaint);
+        canvas.drawText(label != null ? label : "", center, textY, textPaint);
 
         return BitmapDescriptorFactory.fromBitmap(bitmap);
     }
 
     private void handleConcludeStop() {
         if (currentWaypoint == null) return;
+        flushNavigationUsageTimer();
         long deliveryId = currentWaypoint.getDeliveryId();
+        final boolean wasPickupPoint = currentWaypoint.isPickupPoint();
+        final boolean wasReturnPoint = currentWaypoint.isReturnPoint();
 
         repository.completeDelivery(this, routeId, deliveryId, new RepositoryCallback<Boolean>() {
             @Override
             public void onSuccess(Boolean result) {
                 currentWaypoint.setStatus(WaypointStatus.DELIVERED);
                 currentWaypoint.setCompletedAt(System.currentTimeMillis());
-                Toast.makeText(NavigationMapActivity.this, R.string.stop_completed, Toast.LENGTH_SHORT).show();
+                if (wasPickupPoint) {
+                    // A rota só passa a contar como iniciada assim que o ponto de retirada (P) é concluído!
+                    repository.startRoute(NavigationMapActivity.this, routeId);
+                    startNavigationUsageTimer();
+                    Toast.makeText(NavigationMapActivity.this, R.string.pickup_completed_route_started, Toast.LENGTH_SHORT).show();
+                } else if (wasReturnPoint) {
+                    Toast.makeText(NavigationMapActivity.this, R.string.return_point_completed, Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(NavigationMapActivity.this, R.string.stop_completed, Toast.LENGTH_SHORT).show();
+                }
                 checkNextOrFinish();
             }
 
@@ -2017,12 +2176,12 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     }
 
     private void handleSkipStop() {
-        if (currentWaypoint == null) return;
+        if (currentWaypoint == null || currentWaypoint.isEndpoint()) return;
         showReasonDialog(false, currentWaypoint.getDeliveryId());
     }
 
     private void handleCancelStop() {
-        if (currentWaypoint == null) return;
+        if (currentWaypoint == null || currentWaypoint.isEndpoint()) return;
         showReasonDialog(true, currentWaypoint.getDeliveryId());
     }
 
@@ -2064,6 +2223,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
             btnDialogConfirm.setText(R.string.btn_confirm_skip);
             btnDialogConfirm.setBackgroundTintList(ContextCompat.getColorStateList(this, R.color.nav_action_skip));
         }
+        btnDialogConfirm.setTextColor(ContextCompat.getColor(this, R.color.surface));
 
         btnDialogConfirm.setEnabled(false);
         rgReasons.setOnCheckedChangeListener((group, checkedId) -> {
@@ -2091,6 +2251,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
             }
 
             dialog.dismiss();
+            flushNavigationUsageTimer();
 
             final String finalJustification = justification;
             if (isCancel) {
@@ -2117,13 +2278,24 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
                     public void onSuccess(Boolean result) {
                         currentWaypoint.setStatus(WaypointStatus.SKIPPED);
                         currentWaypoint.setJustification(finalJustification);
+                        if (currentRoute != null) {
+                            currentRoute.postponeWaypoint(currentWaypoint.getDeliveryId());
+                        }
+                        renderAllRouteStopMarkers();
                         Toast.makeText(NavigationMapActivity.this, R.string.stop_skipped, Toast.LENGTH_SHORT).show();
                         checkNextOrFinish();
                     }
 
                     @Override
                     public void onError(String message) {
-                        Toast.makeText(NavigationMapActivity.this, message, Toast.LENGTH_SHORT).show();
+                        currentWaypoint.setStatus(WaypointStatus.SKIPPED);
+                        currentWaypoint.setJustification(finalJustification);
+                        if (currentRoute != null) {
+                            currentRoute.postponeWaypoint(currentWaypoint.getDeliveryId());
+                        }
+                        renderAllRouteStopMarkers();
+                        Toast.makeText(NavigationMapActivity.this, R.string.stop_skipped, Toast.LENGTH_SHORT).show();
+                        checkNextOrFinish();
                     }
                 });
             }
@@ -2153,15 +2325,21 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     }
 
     private void handleAllStopsHandledOrNextRoute() {
+        flushNavigationUsageTimer();
+        stopNavigationUsageTimer();
         repository.completeRoute(this, routeId);
 
         // Procura se há uma próxima rota ativa (pulando rotas já finalizadas)
         Route nextRoute = repository.getNextActiveRoute(routeId);
         if (nextRoute != null) {
-            Toast.makeText(this, "Rota concluída! Iniciando próxima rota: " + nextRoute.getCode(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Rota concluída! Iniciando próxima rota: " + nextRoute.getDisplayName(), Toast.LENGTH_LONG).show();
             routeId = nextRoute.getId();
             currentRoute = nextRoute;
-            repository.startRoute(this, routeId);
+            lastPersistedEstimateSeconds = -1;
+            if (currentRoute.isPickupCompleted()) {
+                repository.startRoute(this, routeId);
+                startNavigationUsageTimer();
+            }
             clearRoutePolyline();
             currentRoutePoints = null;
             currentRouteSteps.clear();
@@ -2172,6 +2350,48 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         } else {
             showAllStopsHandledDialog();
         }
+    }
+
+    /**
+     * Inicia a contabilização contínua do tempo de rota enquanto o motorista está usando a tela de navegação.
+     */
+    private void startNavigationUsageTimer() {
+        if (routeId == null) return;
+        if (currentRoute != null && currentRoute.isCompletedDurationRecorded()) {
+            return;
+        }
+        // A rota só conta como iniciada após a conclusão do ponto de retirada (P)
+        if (currentRoute != null && !currentRoute.isPickupCompleted()) {
+            return;
+        }
+        lastNavigationTimerTickElapsedMs = SystemClock.elapsedRealtime();
+        if (!isCountingNavigationTime) {
+            isCountingNavigationTime = true;
+            navigationTimerHandler.removeCallbacks(navigationTimerTickRunnable);
+            navigationTimerHandler.postDelayed(navigationTimerTickRunnable, 1000L);
+        }
+    }
+
+    /**
+     * Persiste imediatamente o delta de tempo decorrido desde o último tick da tela de navegação.
+     */
+    private void flushNavigationUsageTimer() {
+        if (!isCountingNavigationTime || routeId == null) return;
+        long nowElapsed = SystemClock.elapsedRealtime();
+        if (lastNavigationTimerTickElapsedMs > 0L && nowElapsed > lastNavigationTimerTickElapsedMs) {
+            long deltaMs = nowElapsed - lastNavigationTimerTickElapsedMs;
+            lastNavigationTimerTickElapsedMs = nowElapsed;
+            repository.addNavigationElapsedMillis(this, routeId, deltaMs);
+        } else {
+            lastNavigationTimerTickElapsedMs = nowElapsed;
+        }
+    }
+
+    private void stopNavigationUsageTimer() {
+        flushNavigationUsageTimer();
+        isCountingNavigationTime = false;
+        navigationTimerHandler.removeCallbacks(navigationTimerTickRunnable);
+        lastNavigationTimerTickElapsedMs = 0L;
     }
 
     private void showAllStopsHandledDialog() {
@@ -2194,6 +2414,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
     protected void onResume() {
         super.onResume();
         if (mapView != null) mapView.onResume();
+        startNavigationUsageTimer();
         if (sensorManager != null && rotationSensor != null) {
             sensorManager.registerListener(sensorListener, rotationSensor, SensorManager.SENSOR_DELAY_UI);
         }
@@ -2204,6 +2425,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
 
     @Override
     protected void onPause() {
+        stopNavigationUsageTimer();
         super.onPause();
         if (mapView != null) mapView.onPause();
         if (sensorManager != null && sensorListener != null) {
@@ -2214,6 +2436,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
 
     @Override
     protected void onDestroy() {
+        stopNavigationUsageTimer();
         super.onDestroy();
         if (mapView != null) mapView.onDestroy();
         stopLocationTracking();

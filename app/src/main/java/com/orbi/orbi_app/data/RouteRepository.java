@@ -5,20 +5,32 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.orbi.orbi_app.data.local.RouteLocalStore;
 import com.orbi.orbi_app.data.remote.ApiClient;
 import com.orbi.orbi_app.data.remote.OrbiApiService;
 import com.orbi.orbi_app.data.remote.dto.DeliveryDetailsDto;
 import com.orbi.orbi_app.data.remote.dto.DeliveryDto;
 import com.orbi.orbi_app.data.remote.dto.DirectionsResponseDto;
 import com.orbi.orbi_app.data.remote.dto.RouteResponseDto;
+import com.orbi.orbi_app.data.remote.dto.RouteUpdateDto;
 import com.orbi.orbi_app.model.Route;
 import com.orbi.orbi_app.model.RouteStatus;
 import com.orbi.orbi_app.model.Waypoint;
 import com.orbi.orbi_app.model.WaypointStatus;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
@@ -27,10 +39,10 @@ public class RouteRepository {
     private static RouteRepository instance;
     private final List<Route> cachedRoutes = new ArrayList<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private boolean isUsingSampleData = true;
+    private final OkHttpClient routingHttpClient = new OkHttpClient();
 
     private RouteRepository() {
-        initSampleData();
+        cachedRoutes.clear();
     }
 
     public static synchronized RouteRepository getInstance() {
@@ -42,43 +54,11 @@ public class RouteRepository {
 
     public synchronized void resetForNewSession() {
         cachedRoutes.clear();
-        isUsingSampleData = false;
     }
 
-    private void initSampleData() {
-        cachedRoutes.clear();
-        isUsingSampleData = true;
-        // Dados de resiliência e fallback alinhados com a Orbi API
-        List<Waypoint> waypoints1 = new ArrayList<>();
-        waypoints1.add(new Waypoint(1L, "1", 1, "Av. Paulista, 1578 - Bela Vista, São Paulo", -23.5614, -46.6559, WaypointStatus.IN_TRANSIT));
-        waypoints1.add(new Waypoint(2L, "1", 2, "Rua Augusta, 1200 - Consolação, São Paulo", -23.5532, -46.6575, WaypointStatus.AT_PICKUP));
-        waypoints1.add(new Waypoint(3L, "1", 3, "Rua da Consolação, 2400 - Cerqueira César, São Paulo", -23.5578, -46.6660, WaypointStatus.AT_PICKUP));
-        waypoints1.add(new Waypoint(4L, "1", 4, "Al. Santos, 980 - Jardim Paulista, São Paulo", -23.5670, -46.6530, WaypointStatus.AT_PICKUP));
-
-        cachedRoutes.add(new Route("1", "ROTA-ORBI-01", "driver_1", RouteStatus.IN_PROGRESS, 45, waypoints1));
-
-        List<Waypoint> waypoints2 = new ArrayList<>();
-        waypoints2.add(new Waypoint(5L, "2", 1, "Av. Brigadeiro Faria Lima, 3477 - Itaim Bibi, São Paulo", -23.5855, -46.6811, WaypointStatus.AT_PICKUP));
-        waypoints2.add(new Waypoint(6L, "2", 2, "Rua Funchal, 418 - Vila Olímpia, São Paulo", -23.5930, -46.6890, WaypointStatus.AT_PICKUP));
-        waypoints2.add(new Waypoint(7L, "2", 3, "Av. das Nações Unidas, 12555 - Brooklin, São Paulo", -23.6080, -46.6970, WaypointStatus.AT_PICKUP));
-
-        cachedRoutes.add(new Route("2", "ROTA-ORBI-02", "driver_1", RouteStatus.ASSIGNED, 60, waypoints2));
-
-        List<Waypoint> waypoints3 = new ArrayList<>();
-        waypoints3.add(new Waypoint(8L, "3", 1, "Rua Oscar Freire, 850 - Pinheiros, São Paulo", -23.5645, -46.6710, WaypointStatus.CANCELLED));
-        waypoints3.add(new Waypoint(9L, "3", 2, "Rua Teodoro Sampaio, 1400 - Pinheiros, São Paulo", -23.5590, -46.6800, WaypointStatus.CANCELLED));
-
-        cachedRoutes.add(new Route("3", "ROTA-ORBI-03", "driver_1", RouteStatus.CANCELLED, 35, waypoints3));
-
-        List<Waypoint> waypoints4 = new ArrayList<>();
-        Waypoint c1 = new Waypoint(10L, "4", 1, "Rua Haddock Lobo, 595 - Cerqueira César, São Paulo", -23.5580, -46.6620, WaypointStatus.DELIVERED);
-        c1.setCompletedAt(System.currentTimeMillis() - 7200000);
-        Waypoint c2 = new Waypoint(11L, "4", 2, "Rua Bela Cintra, 1100 - Consolação, São Paulo", -23.5550, -46.6600, WaypointStatus.DELIVERED);
-        c2.setCompletedAt(System.currentTimeMillis() - 3600000);
-        waypoints4.add(c1);
-        waypoints4.add(c2);
-
-        cachedRoutes.add(new Route("4", "ROTA-ORBI-04", "driver_1", RouteStatus.COMPLETED, 30, waypoints4));
+    public synchronized void addOrUpdateRouteInCache(Route route) {
+        if (route == null || route.getId() == null) return;
+        updateCacheRoute(route.getId(), route);
     }
 
     /**
@@ -95,11 +75,6 @@ public class RouteRepository {
                 if (response.isSuccessful() && response.body() != null) {
                     List<RouteResponseDto> dtos = response.body();
                     List<Route> convertedRoutes = new ArrayList<>();
-
-                    if (isUsingSampleData) {
-                        cachedRoutes.clear();
-                        isUsingSampleData = false;
-                    }
 
                     for (RouteResponseDto dto : dtos) {
                         // Filtragem por motorista: exibe rotas atribuídas ao motorista ou não atribuídas se logado
@@ -169,6 +144,11 @@ public class RouteRepository {
                             if (respDel.isSuccessful() && respDel.body() != null) {
                                 List<Waypoint> realWaypoints = convertDeliveryDtosToWaypoints(respDel.body(), routeId, context);
                                 updatedRoute.setWaypoints(realWaypoints);
+                                recalculateAndPersistRouteEstimate(context, updatedRoute, null, null, () -> {
+                                    if (callback != null) {
+                                        mainHandler.post(() -> callback.onSuccess(updatedRoute));
+                                    }
+                                });
                             }
                             updateCacheRoute(routeId, updatedRoute);
                             if (callback != null) {
@@ -206,6 +186,57 @@ public class RouteRepository {
         });
     }
 
+    /**
+     * Atualiza o nome da rota localmente e sincroniza com PATCH /api/route/{id}.
+     */
+    public void updateRouteName(Context context, String routeId, String newName, RepositoryCallback<Route> callback) {
+        Route route = getRouteById(routeId);
+        String cleanName = (newName != null && !newName.trim().isEmpty()) ? newName.trim() : null;
+
+        if (route != null) {
+            route.setName(cleanName);
+        }
+        if (context != null) {
+            RouteLocalStore.getInstance(context).saveRouteName(routeId, cleanName);
+        }
+
+        if (context == null) {
+            if (callback != null) {
+                if (route != null) callback.onSuccess(route);
+                else callback.onError("Rota não encontrada");
+            }
+            return;
+        }
+
+        long numericId = parseNumericId(routeId);
+        OrbiApiService service = ApiClient.getApiService(context);
+        service.updateRoute(numericId, new RouteUpdateDto(cleanName != null ? cleanName : "")).enqueue(new Callback<RouteResponseDto>() {
+            @Override
+            public void onResponse(Call<RouteResponseDto> call, Response<RouteResponseDto> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    Route updated = convertDtoToRoute(response.body(), context);
+                    updateCacheRoute(routeId, updated);
+                    if (callback != null) {
+                        mainHandler.post(() -> callback.onSuccess(updated));
+                    }
+                } else {
+                    if (callback != null) {
+                        if (route != null) mainHandler.post(() -> callback.onSuccess(route));
+                        else mainHandler.post(() -> callback.onError("Não foi possível atualizar o nome da rota"));
+                    }
+                }
+            }
+
+            @Override
+            public void onFailure(Call<RouteResponseDto> call, Throwable t) {
+                if (callback != null) {
+                    if (route != null) mainHandler.post(() -> callback.onSuccess(route));
+                    else mainHandler.post(() -> callback.onError("Erro ao atualizar nome: " + t.getMessage()));
+                }
+            }
+        });
+    }
+
     private void updateCacheRoute(String routeId, Route updatedRoute) {
         boolean replaced = false;
         for (int i = 0; i < cachedRoutes.size(); i++) {
@@ -235,8 +266,8 @@ public class RouteRepository {
 
                     Route r = getRouteById(routeId);
                     if (r != null) {
-                        // Preserva estados terminais já atualizados localmente (apenas se não forem dados de exemplo)
-                        if (!isUsingSampleData && r.getWaypoints() != null) {
+                        // Preserva estados terminais já atualizados localmente
+                        if (r.getWaypoints() != null) {
                             for (Waypoint realWp : realWaypoints) {
                                 for (Waypoint localWp : r.getWaypoints()) {
                                     if (localWp.getDeliveryId() == realWp.getDeliveryId() && localWp.isTerminal()) {
@@ -248,6 +279,11 @@ public class RouteRepository {
                             }
                         }
                         r.setWaypoints(realWaypoints);
+                        recalculateAndPersistRouteEstimate(context, r, null, null, () -> {
+                            if (callback != null) {
+                                mainHandler.post(() -> callback.onSuccess(realWaypoints));
+                            }
+                        });
                     }
 
                     if (callback != null) {
@@ -271,6 +307,177 @@ public class RouteRepository {
                 } else {
                     if (callback != null) mainHandler.post(() -> callback.onError("Erro de conexão ao buscar entregas: " + t.getMessage()));
                 }
+            }
+        });
+    }
+
+    /**
+     * Atualiza dinamicamente a estimativa de tempo da rota a partir de dados reais de paradas e/ou motor de rotas,
+     * salvando o resultado na coluna de estimativa do armazenamento local do Orbi App.
+     */
+    public void recalculateAndPersistRouteEstimate(
+            @Nullable Context context,
+            @Nullable Route route,
+            @Nullable Double driverLat,
+            @Nullable Double driverLon,
+            @Nullable Runnable onUpdated
+    ) {
+        if (route == null) return;
+
+        // 1. Cálculo imediato baseado nas coordenadas reais das paradas pendentes
+        int coordEstimateSeconds = route.calculateRealEstimateFromWaypointsSeconds(driverLat, driverLon);
+        if (coordEstimateSeconds > 0 && route.getRemainingWaypoints() > 0) {
+            route.setEstimatedDurationSeconds(coordEstimateSeconds);
+            if (context != null) {
+                RouteLocalStore.getInstance(context).saveEstimatedDurationSeconds(route.getId(), coordEstimateSeconds);
+            }
+        }
+
+        // 2. Refinamento assíncrono com o motor de roteamento viário (OSRM / Orbi API Directions)
+        if (context != null && route.getRemainingWaypoints() > 0) {
+            refreshRealRouteEstimateFromRoutingEngine(context, route, driverLat, driverLon, onUpdated);
+        } else if (onUpdated != null) {
+            mainHandler.post(onUpdated);
+        }
+    }
+
+    /**
+     * Atualiza diretamente a estimativa dinâmica da rota (em segundos) a partir do cálculo em tempo real
+     * da tela de navegação, persiste na coluna de estimativa no Orbi App e sincroniza com a Orbi API.
+     */
+    public void updateDynamicRouteEstimate(@Nullable Context context, String routeId, int estimatedDurationSeconds) {
+        if (TextUtils.isEmpty(routeId) || estimatedDurationSeconds <= 0) return;
+        Route route = getRouteById(routeId);
+        if (route != null) {
+            route.setEstimatedDurationSeconds(estimatedDurationSeconds);
+        }
+        if (context != null) {
+            RouteLocalStore.getInstance(context).saveEstimatedDurationSeconds(routeId, estimatedDurationSeconds);
+            long numericId = parseNumericId(routeId);
+            ApiClient.getApiService(context)
+                    .updateRoute(numericId, new RouteUpdateDto(estimatedDurationSeconds, null))
+                    .enqueue(new Callback<RouteResponseDto>() {
+                        @Override
+                        public void onResponse(Call<RouteResponseDto> call, Response<RouteResponseDto> response) {
+                        }
+
+                        @Override
+                        public void onFailure(Call<RouteResponseDto> call, Throwable t) {
+                        }
+                    });
+        }
+    }
+
+    /**
+     * Contabiliza o tempo real de uso da parte de navegação do app para a rota especificada.
+     */
+    public long addNavigationElapsedMillis(@Nullable Context context, String routeId, long deltaMillis) {
+        if (TextUtils.isEmpty(routeId) || deltaMillis <= 0L) return 0L;
+        Route route = getRouteById(routeId);
+        long updatedMillis = 0L;
+
+        if (context != null) {
+            updatedMillis = RouteLocalStore.getInstance(context).addNavigationElapsedMillis(routeId, deltaMillis);
+        }
+        if (route != null) {
+            if (context != null) {
+                route.setNavigationElapsedMillis(updatedMillis);
+            } else {
+                updatedMillis = route.addNavigationElapsedMillis(deltaMillis);
+            }
+        }
+        return updatedMillis;
+    }
+
+    private void refreshRealRouteEstimateFromRoutingEngine(
+            @NonNull Context context,
+            @NonNull Route route,
+            @Nullable Double driverLat,
+            @Nullable Double driverLon,
+            @Nullable Runnable onUpdated
+    ) {
+        List<Waypoint> pending = new ArrayList<>();
+        if (route.getWaypoints() != null) {
+            for (Waypoint w : route.getWaypoints()) {
+                if (!w.isTerminal() && (Math.abs(w.getLatitude()) > 0.0001 || Math.abs(w.getLongitude()) > 0.0001)) {
+                    pending.add(w);
+                }
+            }
+        }
+
+        if (pending.isEmpty()) {
+            if (onUpdated != null) mainHandler.post(onUpdated);
+            return;
+        }
+
+        StringBuilder coordsBuilder = new StringBuilder();
+        int pointCount = 0;
+
+        if (driverLat != null && driverLon != null && (Math.abs(driverLat) > 0.0001 || Math.abs(driverLon) > 0.0001)) {
+            coordsBuilder.append(String.format(Locale.US, "%f,%f", driverLon, driverLat));
+            pointCount++;
+        }
+
+        for (Waypoint wp : pending) {
+            if (pointCount > 0) coordsBuilder.append(";");
+            coordsBuilder.append(String.format(Locale.US, "%f,%f", wp.getLongitude(), wp.getLatitude()));
+            pointCount++;
+        }
+
+        // Se só há 1 ponto pendente e ainda não temos posição GPS do motorista, consulta direções da rota na Orbi API
+        if (pointCount < 2) {
+            fetchRouteDirections(context, route.getId(), new RepositoryCallback<DirectionsResponseDto>() {
+                @Override
+                public void onSuccess(DirectionsResponseDto result) {
+                    if (result != null && result.getDurationSeconds() > 0) {
+                        int totalStops = Math.max(1, route.getTotalWaypoints());
+                        int remainingStops = Math.max(1, route.getRemainingWaypoints());
+                        double ratio = (double) remainingStops / totalStops;
+                        int scaledSeconds = Math.max(60, (int) Math.round(result.getDurationSeconds() * ratio));
+                        updateDynamicRouteEstimate(context, route.getId(), scaledSeconds);
+                        if (onUpdated != null) mainHandler.post(onUpdated);
+                    }
+                }
+
+                @Override
+                public void onError(String message) {
+                    if (onUpdated != null) mainHandler.post(onUpdated);
+                }
+            });
+            return;
+        }
+
+        final int pendingStopsCount = pending.size();
+        String url = "https://router.project-osrm.org/route/v1/driving/" + coordsBuilder + "?overview=false";
+        Request request = new Request.Builder()
+                .url(url)
+                .header("User-Agent", "OrbiApp-Android/1.0")
+                .build();
+
+        routingHttpClient.newCall(request).enqueue(new okhttp3.Callback() {
+            @Override
+            public void onFailure(@NonNull okhttp3.Call call, @NonNull IOException e) {
+                if (onUpdated != null) mainHandler.post(onUpdated);
+            }
+
+            @Override
+            public void onResponse(@NonNull okhttp3.Call call, @NonNull okhttp3.Response response) throws IOException {
+                if (response.isSuccessful() && response.body() != null) {
+                    try {
+                        String bodyStr = response.body().string();
+                        JSONObject json = new JSONObject(bodyStr);
+                        JSONArray routes = json.optJSONArray("routes");
+                        if (routes != null && routes.length() > 0) {
+                            double durationSec = routes.getJSONObject(0).optDouble("duration", 0.0);
+                            if (durationSec > 0.0) {
+                                int totalEstimateSec = Math.max(60, (int) Math.round(durationSec + (pendingStopsCount * 60.0)));
+                                updateDynamicRouteEstimate(context, route.getId(), totalEstimateSec);
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (onUpdated != null) mainHandler.post(onUpdated);
             }
         });
     }
@@ -309,7 +516,7 @@ public class RouteRepository {
             }
 
             // Se veio sem coordenadas reais e possui endereço textual, refina com geocoder em background
-            boolean hasCoordinates = d.getLatitude() != null && d.getLongitude() != null 
+            boolean hasCoordinates = d.getLatitude() != null && d.getLongitude() != null
                     && (Math.abs(d.getLatitude()) > 0.0001 || Math.abs(d.getLongitude()) > 0.0001);
 
             if (!hasCoordinates && context != null && !TextUtils.isEmpty(d.getAddress())) {
@@ -318,6 +525,10 @@ public class RouteRepository {
                     public void onGeocoded(double latitude, double longitude) {
                         wp.setLatitude(latitude);
                         wp.setLongitude(longitude);
+                        Route parentRoute = getRouteById(routeId);
+                        if (parentRoute != null) {
+                            recalculateAndPersistRouteEstimate(context, parentRoute, null, null, null);
+                        }
                     }
 
                     @Override
@@ -360,9 +571,13 @@ public class RouteRepository {
                 finalTarget.setCompletedAt(System.currentTimeMillis());
             }
 
-            // Se todas as paradas foram tratadas, marca a rota como concluída
-            if (route != null && route.areAllWaypointsHandled()) {
-                route.setStatus(RouteStatus.COMPLETED);
+            // Se todas as paradas foram tratadas, marca a rota como concluída e registra tempo imutável
+            if (route != null) {
+                if (route.areAllWaypointsHandled()) {
+                    finalizeRouteCompletion(context, route);
+                } else {
+                    recalculateAndPersistRouteEstimate(context, route, null, null, null);
+                }
             }
 
             OrbiApiService service = ApiClient.getApiService(context);
@@ -414,7 +629,7 @@ public class RouteRepository {
             @Override
             public void onResponse(Call<Void> call, Response<Void> response) {
                 if (response.isSuccessful()) {
-                    markWaypointDeliveredLocally(route, finalTarget);
+                    markWaypointDeliveredLocally(context, route, finalTarget);
                     mainHandler.post(() -> callback.onSuccess(true));
                 } else if (allowResolveRetry && (response.code() == 404 || response.code() == 400)) {
                     resolveRealDeliveryIdFromRoute(context, service, routeId, route, finalTarget, resolvedId -> {
@@ -422,11 +637,11 @@ public class RouteRepository {
                             executeCompleteDeliveryCall(context, service, routeId, route, finalTarget, resolvedId, false, callback);
                         } else {
                             long idToUse = resolvedId > 0 ? resolvedId : targetDeliveryId;
-                            advanceToDeliveredViaNextStatus(service, route, finalTarget, idToUse, 3, callback);
+                            advanceToDeliveredViaNextStatus(context, service, route, finalTarget, idToUse, 3, callback);
                         }
                     });
                 } else if (response.code() == 404 || response.code() == 405 || response.code() == 400) {
-                    advanceToDeliveredViaNextStatus(service, route, finalTarget, targetDeliveryId, 3, callback);
+                    advanceToDeliveredViaNextStatus(context, service, route, finalTarget, targetDeliveryId, 3, callback);
                 } else {
                     String errorMsg = "Erro na API: HTTP " + response.code();
                     try {
@@ -442,21 +657,26 @@ public class RouteRepository {
 
             @Override
             public void onFailure(Call<Void> call, Throwable t) {
-                markWaypointDeliveredLocally(route, finalTarget);
+                markWaypointDeliveredLocally(context, route, finalTarget);
                 mainHandler.post(() -> callback.onSuccess(true));
             }
         });
     }
 
-    private void markWaypointDeliveredLocally(Route route, Waypoint waypoint) {
+    private void markWaypointDeliveredLocally(Context context, Route route, Waypoint waypoint) {
         waypoint.setStatus(WaypointStatus.DELIVERED);
         waypoint.setCompletedAt(System.currentTimeMillis());
-        if (route != null && route.areAllWaypointsHandled()) {
-            route.setStatus(RouteStatus.COMPLETED);
+        if (route != null) {
+            if (route.areAllWaypointsHandled()) {
+                finalizeRouteCompletion(context, route);
+            } else {
+                recalculateAndPersistRouteEstimate(context, route, null, null, null);
+            }
         }
     }
 
     private void advanceToDeliveredViaNextStatus(
+            Context context,
             OrbiApiService service,
             Route route,
             Waypoint finalTarget,
@@ -468,16 +688,16 @@ public class RouteRepository {
             @Override
             public void onResponse(Call<Void> call, Response<Void> response) {
                 if (response.isSuccessful() && remainingSteps > 1) {
-                    advanceToDeliveredViaNextStatus(service, route, finalTarget, deliveryId, remainingSteps - 1, callback);
+                    advanceToDeliveredViaNextStatus(context, service, route, finalTarget, deliveryId, remainingSteps - 1, callback);
                 } else {
-                    markWaypointDeliveredLocally(route, finalTarget);
+                    markWaypointDeliveredLocally(context, route, finalTarget);
                     mainHandler.post(() -> callback.onSuccess(true));
                 }
             }
 
             @Override
             public void onFailure(Call<Void> call, Throwable t) {
-                markWaypointDeliveredLocally(route, finalTarget);
+                markWaypointDeliveredLocally(context, route, finalTarget);
                 mainHandler.post(() -> callback.onSuccess(true));
             }
         });
@@ -495,8 +715,12 @@ public class RouteRepository {
             finalTarget.setStatus(WaypointStatus.CANCELLED);
             finalTarget.setJustification(justification);
 
-            if (route != null && route.areAllWaypointsHandled()) {
-                route.setStatus(RouteStatus.COMPLETED);
+            if (route != null) {
+                if (route.areAllWaypointsHandled()) {
+                    finalizeRouteCompletion(context, route);
+                } else {
+                    recalculateAndPersistRouteEstimate(context, route, null, null, null);
+                }
             }
 
             OrbiApiService service = ApiClient.getApiService(context);
@@ -565,8 +789,15 @@ public class RouteRepository {
             finalTarget.setStatus(WaypointStatus.SKIPPED);
             finalTarget.setJustification(justification);
 
-            if (route != null && route.areAllWaypointsHandled()) {
-                route.setStatus(RouteStatus.COMPLETED);
+            if (route != null) {
+                // Move a parada pulada para a última posição da fila de endereços (antes do ponto de retorno C)
+                route.postponeWaypoint(finalTarget.getDeliveryId());
+
+                if (route.areAllWaypointsHandled()) {
+                    finalizeRouteCompletion(context, route);
+                } else {
+                    recalculateAndPersistRouteEstimate(context, route, null, null, null);
+                }
             }
 
             OrbiApiService service = ApiClient.getApiService(context);
@@ -593,26 +824,18 @@ public class RouteRepository {
             public void onResponse(Call<Void> call, Response<Void> response) {
                 if (response.isSuccessful()) {
                     mainHandler.post(() -> callback.onSuccess(true));
-                } else if (allowResolveRetry && (response.code() == 404 || response.code() == 400)) {
+                } else if (allowResolveRetry && (response.code() == 404 || response.code() == 400 || response.code() >= 500)) {
                     resolveRealDeliveryIdFromRoute(context, service, routeId, route, finalTarget, resolvedId -> {
                         if (resolvedId > 0 && resolvedId != targetDeliveryId) {
                             executeSkipDeliveryCall(context, service, routeId, route, finalTarget, resolvedId, body, false, callback);
                         } else {
+                            // Mantém o pulo aplicado localmente caso o banco remoto retorne 500 (ex: ENUM desatualizado)
                             mainHandler.post(() -> callback.onSuccess(true));
                         }
                     });
-                } else if (response.code() == 404 || response.code() == 400) {
-                    mainHandler.post(() -> callback.onSuccess(true));
                 } else {
-                    String errorMsg = "Erro na API: HTTP " + response.code();
-                    try {
-                        if (response.errorBody() != null) {
-                            String bodyStr = response.errorBody().string();
-                            if (!bodyStr.isEmpty()) errorMsg += " (" + bodyStr + ")";
-                        }
-                    } catch (Exception ignored) {}
-                    final String finalMsg = errorMsg;
-                    mainHandler.post(() -> callback.onError(finalMsg));
+                    // Resiliência offline-first: preserva o status SKIPPED local para não travar a navegação do motorista
+                    mainHandler.post(() -> callback.onSuccess(true));
                 }
             }
 
@@ -734,6 +957,7 @@ public class RouteRepository {
         if (route != null) {
             boolean postponed = route.postponeWaypoint(deliveryId);
             if (postponed) {
+                recalculateAndPersistRouteEstimate(context, route, null, null, null);
                 mainHandler.post(() -> callback.onSuccess(true));
                 return;
             }
@@ -759,7 +983,15 @@ public class RouteRepository {
             @Override
             public void onResponse(Call<DirectionsResponseDto> call, Response<DirectionsResponseDto> response) {
                 if (response.isSuccessful() && response.body() != null) {
-                    mainHandler.post(() -> callback.onSuccess(response.body()));
+                    DirectionsResponseDto body = response.body();
+                    if (body.getDurationSeconds() > 0) {
+                        Route r = getRouteById(routeId);
+                        int totalStops = (r != null && r.getTotalWaypoints() > 0) ? r.getTotalWaypoints() : 1;
+                        int remainingStops = (r != null && r.getRemainingWaypoints() > 0) ? r.getRemainingWaypoints() : totalStops;
+                        int estSec = Math.max(60, (int) Math.round(body.getDurationSeconds() * ((double) remainingStops / totalStops)));
+                        updateDynamicRouteEstimate(context, routeId, estSec);
+                    }
+                    mainHandler.post(() -> callback.onSuccess(body));
                 } else {
                     mainHandler.post(() -> callback.onError("Erro na consulta de direções: HTTP " + response.code()));
                 }
@@ -775,6 +1007,9 @@ public class RouteRepository {
     private Route convertDtoToRoute(RouteResponseDto dto, Context context) {
         String routeIdStr = String.valueOf(dto.getId());
         Route existingRoute = getRouteById(routeIdStr);
+        RouteLocalStore.RouteMetricsRecord localMetrics = context != null
+                ? RouteLocalStore.getInstance(context).getMetrics(routeIdStr)
+                : null;
 
         List<Waypoint> waypoints = new ArrayList<>();
         if (dto.getDeliveries() != null && !dto.getDeliveries().isEmpty()) {
@@ -783,20 +1018,94 @@ public class RouteRepository {
             // Preserva paradas já obtidas anteriormente da API
             waypoints.addAll(existingRoute.getWaypoints());
         }
-        // Paradas da rota agora são sincronizadas estritamente através do endpoint /api/deliveries/route/{routeId}
 
         RouteStatus rs = mapOrbiRouteStatus(dto.getStatus());
-        int estDuration = (int) Math.round(dto.getTotalDistance() * 2.5);
-        if (estDuration <= 0) estDuration = 30;
 
-        return new Route(
+        // 1. Resolução do Nome da Rota (API -> Cache Local / SQLite -> Fallback código padrão)
+        String routeName = null;
+        if (dto.getName() != null && !dto.getName().trim().isEmpty()) {
+            routeName = dto.getName().trim();
+            if (context != null) {
+                RouteLocalStore.getInstance(context).saveRouteName(routeIdStr, routeName);
+            }
+        } else if (localMetrics != null && !TextUtils.isEmpty(localMetrics.routeName)) {
+            routeName = localMetrics.routeName;
+        } else if (existingRoute != null && existingRoute.hasCustomName()) {
+            routeName = existingRoute.getName();
+        }
+
+        String routeCode = !TextUtils.isEmpty(routeName)
+                ? routeName
+                : "ROTA-ORBI-" + dto.getId();
+
+        // 2. Resolução da Estimativa Real Dinâmica (em segundos/minutos)
+        // Prioridade máxima: valor oficial calculado e salvo no banco de dados da API
+        int estimatedSeconds = 0;
+        if (dto.getEstimatedDurationSeconds() != null && dto.getEstimatedDurationSeconds() > 0) {
+            estimatedSeconds = dto.getEstimatedDurationSeconds();
+        } else if (localMetrics != null && localMetrics.estimatedDurationSeconds != null && localMetrics.estimatedDurationSeconds > 0) {
+            estimatedSeconds = localMetrics.estimatedDurationSeconds;
+        } else if (existingRoute != null && existingRoute.getEstimatedDurationSeconds() > 0) {
+            estimatedSeconds = existingRoute.getEstimatedDurationSeconds();
+        } else if (dto.getTotalDistance() > 0.0) {
+            // totalDistance da API (em metros ou km): se > 200 assume metros, caso contrário km
+            double meters = dto.getTotalDistance() > 200.0 ? dto.getTotalDistance() : (dto.getTotalDistance() * 1000.0);
+            estimatedSeconds = Math.max(60, (int) Math.round(meters / 8.33));
+        }
+
+        int initialMinutes = estimatedSeconds > 0
+                ? Math.max(1, (int) Math.round(estimatedSeconds / 60.0))
+                : (dto.getTotalStops() != null && dto.getTotalStops() > 0 ? dto.getTotalStops() * 6 : 15);
+
+        Route route = new Route(
                 routeIdStr,
-                "ROTA-ORBI-" + dto.getId(),
+                routeCode,
+                routeName,
                 dto.getDriverInfo() != null ? dto.getDriverInfo().getUserId() : "",
                 rs,
-                estDuration,
+                initialMinutes,
                 waypoints
         );
+
+        if (estimatedSeconds > 0) {
+            route.setEstimatedDurationSeconds(estimatedSeconds);
+        } else if (!waypoints.isEmpty()) {
+            int realSec = route.calculateRealEstimateFromWaypointsSeconds(null, null);
+            route.setEstimatedDurationSeconds(realSec);
+            if (context != null) {
+                RouteLocalStore.getInstance(context).saveEstimatedDurationSeconds(routeIdStr, realSec);
+            }
+        }
+
+        // 3. Restaura o tempo acumulado de navegação e a coluna imutável de tempo de conclusão
+        long navMillis = 0L;
+        if (localMetrics != null) {
+            navMillis = localMetrics.navigationElapsedMillis;
+        } else if (existingRoute != null) {
+            navMillis = existingRoute.getNavigationElapsedMillis();
+        }
+        route.setNavigationElapsedMillis(navMillis);
+
+        Long completedSec = null;
+        if (localMetrics != null && localMetrics.completedDurationSeconds != null) {
+            completedSec = localMetrics.completedDurationSeconds;
+        } else if (existingRoute != null && existingRoute.getCompletedDurationSeconds() != null) {
+            completedSec = existingRoute.getCompletedDurationSeconds();
+        } else if (dto.getCompletedDurationSeconds() != null) {
+            completedSec = dto.getCompletedDurationSeconds();
+        }
+
+        if (completedSec != null) {
+            route.recordCompletedDuration(completedSec);
+        } else if (rs == RouteStatus.COMPLETED) {
+            long finalSeconds = route.getNavigationElapsedSeconds();
+            route.recordCompletedDuration(finalSeconds);
+            if (context != null) {
+                RouteLocalStore.getInstance(context).recordCompletedDurationSeconds(routeIdStr, finalSeconds);
+            }
+        }
+
+        return route;
     }
 
     /**
@@ -901,10 +1210,50 @@ public class RouteRepository {
     public boolean completeRoute(Context context, String routeId) {
         Route route = getRouteById(routeId);
         if (route != null) {
-            boolean wasInProgress = route.getStatus() == RouteStatus.IN_PROGRESS;
-            route.setStatus(RouteStatus.COMPLETED);
-            if (context != null && wasInProgress) {
-                long numericId = parseNumericId(routeId);
+            finalizeRouteCompletion(context, route);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Finaliza a rota marcando-a como COMPLETED, registrando o tempo contabilizado durante a navegação
+     * na coluna separada e imutável {@code completed_duration_seconds}, e sincronizando com a Orbi API.
+     */
+    private void finalizeRouteCompletion(@Nullable Context context, @NonNull Route route) {
+        boolean wasNotCompleted = route.getStatus() != RouteStatus.COMPLETED;
+        route.setStatus(RouteStatus.COMPLETED);
+
+        if (context != null) {
+            RouteLocalStore store = RouteLocalStore.getInstance(context);
+            RouteLocalStore.RouteMetricsRecord rec = store.getMetrics(route.getId());
+            if (rec != null && rec.navigationElapsedMillis > route.getNavigationElapsedMillis()) {
+                route.setNavigationElapsedMillis(rec.navigationElapsedMillis);
+            }
+            long elapsedSeconds = route.getNavigationElapsedSeconds();
+            route.recordCompletedDuration(elapsedSeconds);
+            store.recordCompletedDurationSeconds(route.getId(), elapsedSeconds);
+        } else {
+            route.recordCompletedDurationFromNavigation();
+        }
+
+        if (context != null) {
+            long numericId = parseNumericId(route.getId());
+            Integer estSec = route.getEstimatedDurationSeconds() > 0 ? route.getEstimatedDurationSeconds() : null;
+            Long compSec = route.getCompletedDurationSeconds();
+            ApiClient.getApiService(context)
+                    .updateRoute(numericId, new RouteUpdateDto(estSec, compSec))
+                    .enqueue(new Callback<RouteResponseDto>() {
+                        @Override
+                        public void onResponse(Call<RouteResponseDto> call, Response<RouteResponseDto> response) {
+                        }
+
+                        @Override
+                        public void onFailure(Call<RouteResponseDto> call, Throwable t) {
+                        }
+                    });
+
+            if (wasNotCompleted) {
                 ApiClient.getApiService(context).advanceRouteStatus(numericId).enqueue(new Callback<Void>() {
                     @Override
                     public void onResponse(Call<Void> call, Response<Void> response) {
@@ -915,9 +1264,7 @@ public class RouteRepository {
                     }
                 });
             }
-            return true;
         }
-        return false;
     }
 
     private long parseNumericId(String id) {
@@ -966,45 +1313,5 @@ public class RouteRepository {
             default:
                 return RouteStatus.ASSIGNED;
         }
-    }
-
-    private List<Waypoint> generateFallbackWaypoints(String routeId, int stops) {
-        List<Waypoint> list = new ArrayList<>();
-        String[][] sampleAddresses = {
-                {"Av. Paulista, 1578 - Bela Vista, São Paulo", "-23.5614", "-46.6559", "Carlos Silva", "(11) 98765-4321"},
-                {"Rua Augusta, 1200 - Consolação, São Paulo", "-23.5532", "-46.6575", "Mariana Costa", "(11) 97654-3210"},
-                {"Rua da Consolação, 2400 - Cerqueira César, São Paulo", "-23.5578", "-46.6660", "Roberto Souza", "(11) 96543-2109"},
-                {"Al. Santos, 980 - Jardim Paulista, São Paulo", "-23.5670", "-46.6530", "Ana Paula Ramos", "(11) 95432-1098"},
-                {"Av. Brigadeiro Faria Lima, 3477 - Itaim Bibi, São Paulo", "-23.5855", "-46.6811", "Lucas Fernandes", "(11) 94321-0987"},
-                {"Rua Funchal, 418 - Vila Olímpia, São Paulo", "-23.5930", "-46.6890", "Beatriz Lima", "(11) 93210-9876"},
-                {"Av. das Nações Unidas, 12555 - Brooklin, São Paulo", "-23.6080", "-46.6970", "Juliana Martins", "(11) 92109-8765"},
-                {"Rua Oscar Freire, 850 - Pinheiros, São Paulo", "-23.5645", "-46.6710", "Gabriel Oliveira", "(11) 91098-7654"}
-        };
-
-        int count = Math.max(1, Math.min(stops, 10));
-        long baseDeliveryId = parseNumericId(routeId) * 100L;
-
-        for (int i = 0; i < count; i++) {
-            String[] sample = sampleAddresses[i % sampleAddresses.length];
-            long deliveryId = baseDeliveryId + (i + 1);
-            double lat = Double.parseDouble(sample[1]);
-            double lng = Double.parseDouble(sample[2]);
-            Waypoint wp = new Waypoint(
-                    String.valueOf(deliveryId),
-                    routeId,
-                    i + 1,
-                    sample[3],
-                    sample[4],
-                    sample[0],
-                    "",
-                    "",
-                    "São Paulo",
-                    lat,
-                    lng,
-                    WaypointStatus.AT_PICKUP
-            );
-            list.add(wp);
-        }
-        return list;
     }
 }

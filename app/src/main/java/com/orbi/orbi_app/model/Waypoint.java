@@ -18,6 +18,9 @@ public class Waypoint implements Serializable {
     private WaypointStatus status;
     private String justification;
     private Long completedAt;
+    private boolean pickupPoint;
+    private boolean returnPoint;
+    private int deliveryStopNumber;
 
     public Waypoint(String id, String routeId, int sequenceOrder, String recipientName,
                     String recipientPhone, String addressStreet, String addressNumber,
@@ -206,7 +209,47 @@ public class Waypoint implements Serializable {
         return addressStreet + ", " + addressNumber + " - " + neighborhood + ", " + city;
     }
 
+    public boolean isPickupPoint() {
+        return pickupPoint;
+    }
+
+    public void setPickupPoint(boolean pickupPoint) {
+        this.pickupPoint = pickupPoint;
+    }
+
+    public boolean isReturnPoint() {
+        return returnPoint;
+    }
+
+    public void setReturnPoint(boolean returnPoint) {
+        this.returnPoint = returnPoint;
+    }
+
+    public boolean isEndpoint() {
+        return pickupPoint || returnPoint;
+    }
+
+    public boolean isDeliveryStop() {
+        return !pickupPoint && !returnPoint;
+    }
+
+    public int getDeliveryStopNumber() {
+        return deliveryStopNumber > 0 ? deliveryStopNumber : sequenceOrder;
+    }
+
+    public void setDeliveryStopNumber(int deliveryStopNumber) {
+        this.deliveryStopNumber = deliveryStopNumber;
+    }
+
+    public String getBadgeLabel() {
+        if (pickupPoint) return "P";
+        if (returnPoint) return "C";
+        return String.valueOf(getDeliveryStopNumber());
+    }
+
     public String getFormattedSequence() {
-        return String.format("#%02d", sequenceOrder);
+        if (pickupPoint) return "P";
+        if (returnPoint) return "C";
+        return String.format("#%02d", getDeliveryStopNumber());
     }
 }

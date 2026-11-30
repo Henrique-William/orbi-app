@@ -6,6 +6,7 @@ import com.orbi.orbi_app.data.remote.dto.DirectionsResponseDto;
 import com.orbi.orbi_app.data.remote.dto.LoginRequestDto;
 import com.orbi.orbi_app.data.remote.dto.LoginResponseDto;
 import com.orbi.orbi_app.data.remote.dto.RouteResponseDto;
+import com.orbi.orbi_app.data.remote.dto.RouteUpdateDto;
 
 import java.util.List;
 
@@ -30,6 +31,9 @@ public interface OrbiApiService {
     @GET("api/route/{id}")
     Call<RouteResponseDto> getRouteById(@Path("id") long id);
 
+    @PATCH("api/route/{id}")
+    Call<RouteResponseDto> updateRoute(@Path("id") long id, @Body RouteUpdateDto body);
+
     @GET("api/deliveries/route/{routeId}")
     Call<List<DeliveryDto>> getDeliveriesByRouteId(@Path("routeId") long routeId);
 
@@ -53,4 +57,10 @@ public interface OrbiApiService {
 
     @PATCH("api/deliveries/{id}/skip")
     Call<Void> skipDelivery(@Path("id") long id, @Body DeliveryDetailsDto body);
+
+    @POST("api/benchmark/run")
+    Call<Object> runBenchmark(@Body Object request);
+
+    @GET("api/benchmark/latest")
+    Call<Object> getLatestBenchmark();
 }

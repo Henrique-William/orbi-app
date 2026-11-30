@@ -7,6 +7,9 @@ public class RouteResponseDto {
     @SerializedName("id")
     private Long id;
 
+    @SerializedName(value = "name", alternate = {"routeName", "code"})
+    private String name;
+
     @SerializedName("driverId")
     private DriverInfoDto driverInfo;
 
@@ -25,6 +28,12 @@ public class RouteResponseDto {
     @SerializedName("totalStops")
     private Integer totalStops;
 
+    @SerializedName(value = "estimatedDurationSeconds", alternate = {"durationSeconds", "estimatedDuration"})
+    private Integer estimatedDurationSeconds;
+
+    @SerializedName(value = "completedDurationSeconds", alternate = {"actualDurationSeconds", "completedDuration"})
+    private Long completedDurationSeconds;
+
     @SerializedName("createdAt")
     private String createdAt;
 
@@ -39,6 +48,10 @@ public class RouteResponseDto {
 
     public Long getId() {
         return id;
+    }
+
+    public String getName() {
+        return name;
     }
 
     public DriverInfoDto getDriverInfo() {
@@ -63,6 +76,14 @@ public class RouteResponseDto {
 
     public Integer getTotalStops() {
         return totalStops;
+    }
+
+    public Integer getEstimatedDurationSeconds() {
+        return estimatedDurationSeconds;
+    }
+
+    public Long getCompletedDurationSeconds() {
+        return completedDurationSeconds;
     }
 
     public String getCreatedAt() {
