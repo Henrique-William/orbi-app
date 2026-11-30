@@ -145,11 +145,6 @@ public class RouteRepository {
                             if (respDel.isSuccessful() && respDel.body() != null) {
                                 List<Waypoint> realWaypoints = convertDeliveryDtosToWaypoints(respDel.body(), routeId, context);
                                 updatedRoute.setWaypoints(realWaypoints);
-                                recalculateAndPersistRouteEstimate(context, updatedRoute, null, null, () -> {
-                                    if (callback != null) {
-                                        mainHandler.post(() -> callback.onSuccess(updatedRoute));
-                                    }
-                                });
                             }
                             updateCacheRoute(routeId, updatedRoute);
                             if (callback != null) {
@@ -280,11 +275,6 @@ public class RouteRepository {
                             }
                         }
                         r.setWaypoints(realWaypoints);
-                        recalculateAndPersistRouteEstimate(context, r, null, null, () -> {
-                            if (callback != null) {
-                                mainHandler.post(() -> callback.onSuccess(realWaypoints));
-                            }
-                        });
                     }
 
                     if (callback != null) {
@@ -1042,24 +1032,20 @@ public class RouteRepository {
                 ? routeName
                 : "ROTA-ORBI-" + dto.getId();
 
-        // 2. Resolução da Estimativa Real Dinâmica (em segundos/minutos)
-        // Prioridade máxima: valor oficial calculado e salvo no banco de dados da API
+        // 2. Resolução da Estimativa de Tempo
+        // Lê exclusivamente o valor oficial vindo do banco de dados (API)
         int estimatedSeconds = 0;
         if (dto.getEstimatedDurationSeconds() != null && dto.getEstimatedDurationSeconds() > 0) {
             estimatedSeconds = dto.getEstimatedDurationSeconds();
-        } else if (localMetrics != null && localMetrics.estimatedDurationSeconds != null && localMetrics.estimatedDurationSeconds > 0) {
-            estimatedSeconds = localMetrics.estimatedDurationSeconds;
         } else if (existingRoute != null && existingRoute.getEstimatedDurationSeconds() > 0) {
             estimatedSeconds = existingRoute.getEstimatedDurationSeconds();
-        } else if (dto.getTotalDistance() > 0.0) {
-            // totalDistance da API (em metros ou km): se > 200 assume metros, caso contrário km
-            double meters = dto.getTotalDistance() > 200.0 ? dto.getTotalDistance() : (dto.getTotalDistance() * 1000.0);
-            estimatedSeconds = Math.max(60, (int) Math.round(meters / 8.33));
+        } else if (localMetrics != null && localMetrics.estimatedDurationSeconds != null && localMetrics.estimatedDurationSeconds > 0) {
+            estimatedSeconds = localMetrics.estimatedDurationSeconds;
         }
 
         int initialMinutes = estimatedSeconds > 0
                 ? Math.max(1, (int) Math.round(estimatedSeconds / 60.0))
-                : (dto.getTotalStops() != null && dto.getTotalStops() > 0 ? dto.getTotalStops() * 6 : 15);
+                : 0;
 
         Route route = new Route(
                 routeIdStr,
@@ -1073,12 +1059,6 @@ public class RouteRepository {
 
         if (estimatedSeconds > 0) {
             route.setEstimatedDurationSeconds(estimatedSeconds);
-        } else if (!waypoints.isEmpty()) {
-            int realSec = route.calculateRealEstimateFromWaypointsSeconds(null, null);
-            route.setEstimatedDurationSeconds(realSec);
-            if (context != null) {
-                RouteLocalStore.getInstance(context).saveEstimatedDurationSeconds(routeIdStr, realSec);
-            }
         }
 
         // 3. Restaura o tempo acumulado de navegação e a coluna imutável de tempo de conclusão
