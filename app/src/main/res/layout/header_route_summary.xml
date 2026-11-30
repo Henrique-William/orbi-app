@@ -26,9 +26,14 @@
                 android:orientation="horizontal">
 
                 <LinearLayout
+                    android:id="@+id/layoutRouteNameContainer"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:contentDescription="@string/cd_edit_route_name"
+                    android:focusable="true"
                     android:orientation="vertical">
 
                     <TextView
@@ -117,6 +122,24 @@
                     <TextView
                         style="@style/Widget.Orbi.StatLabel"
                         android:text="@string/stat_duration" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/statCompletedDuration"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:focusable="true"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvStatCompletedDuration"
+                        style="@style/Widget.Orbi.StatValue"
+                        tools:text="42 min" />
+
+                    <TextView
+                        style="@style/Widget.Orbi.StatLabel"
+                        android:text="@string/stat_completed_duration" />
                 </LinearLayout>
             </LinearLayout>
 

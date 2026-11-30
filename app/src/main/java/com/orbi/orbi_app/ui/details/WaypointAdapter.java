@@ -89,15 +89,28 @@ public class WaypointAdapter extends RecyclerView.Adapter<WaypointAdapter.Waypoi
             WaypointStatus status = waypoint.getStatus();
             StatusStyles.Style style = StatusStyles.of(status);
 
-            tvRecipient.setText(waypoint.getRecipientName());
+            if (waypoint.isPickupPoint()) {
+                tvRecipient.setText("Ponto de Partida · Retirada");
+            } else if (waypoint.isReturnPoint()) {
+                tvRecipient.setText("Ponto de Chegada · Retorno");
+            } else {
+                tvRecipient.setText(waypoint.getRecipientName());
+            }
             tvAddress.setText(waypoint.getFullAddress());
             StatusStyles.applyPill(tvWaypointStatus, style);
+            if (waypoint.isPickupPoint()) {
+                tvWaypointStatus.setText(waypoint.isDelivered() ? "Retirada concluída" : "Ponto de Partida (P)");
+            } else if (waypoint.isReturnPoint()) {
+                tvWaypointStatus.setText(waypoint.isDelivered() ? "Retorno concluído" : "Ponto de Chegada (C)");
+            } else if (status == WaypointStatus.SKIPPED) {
+                tvWaypointStatus.setText("Parada pulada");
+            }
 
-            // Marcador: número da sequência, ou ícone quando a parada já foi tratada
+            // Marcador: P para partida, C para chegada, 1..N para paradas, ou ícone quando já tratado
             StatusStyles.tintBackground(layoutStepCircle, style.background);
             int fg = ContextCompat.getColor(context, style.foreground);
             int icon = iconFor(status);
-            if (icon != 0) {
+            if (icon != 0 && !waypoint.isEndpoint()) {
                 tvSequence.setVisibility(View.GONE);
                 ivStepIcon.setVisibility(View.VISIBLE);
                 ivStepIcon.setImageResource(icon);
@@ -105,13 +118,24 @@ public class WaypointAdapter extends RecyclerView.Adapter<WaypointAdapter.Waypoi
             } else {
                 ivStepIcon.setVisibility(View.GONE);
                 tvSequence.setVisibility(View.VISIBLE);
-                tvSequence.setText(String.valueOf(waypoint.getSequenceOrder()));
+                tvSequence.setText(waypoint.getBadgeLabel());
                 tvSequence.setTextColor(fg);
             }
 
-            // Paradas finalizadas ficam visualmente secundárias
-            boolean handled = waypoint.isTerminal() || status == WaypointStatus.SKIPPED;
-            tvRecipient.setAlpha(handled ? 0.72f : 1f);
+            // Destaque visual específico quando a parada foi pulada: fundo âmbar/amarelo suave e sem esmaecimento
+            int padBottom = (int) (28 * context.getResources().getDisplayMetrics().density);
+            if (status == WaypointStatus.SKIPPED) {
+                layoutContent.setBackgroundResource(R.drawable.bg_skipped_item);
+                int padH = (int) (12 * context.getResources().getDisplayMetrics().density);
+                int padV = (int) (8 * context.getResources().getDisplayMetrics().density);
+                layoutContent.setPadding(padH, padV, padH, padBottom);
+                tvRecipient.setAlpha(1.0f);
+            } else {
+                layoutContent.setBackground(null);
+                layoutContent.setPadding(0, 0, 0, padBottom);
+                boolean handled = waypoint.isTerminal();
+                tvRecipient.setAlpha(handled ? 0.72f : 1.0f);
+            }
 
             viewTimelineLine.setVisibility(isLast ? View.INVISIBLE : View.VISIBLE);
 

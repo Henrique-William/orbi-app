@@ -2,7 +2,9 @@ package com.orbi.orbi_app.ui.details;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
@@ -13,6 +15,9 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import com.orbi.orbi_app.R;
 import com.orbi.orbi_app.data.RepositoryCallback;
 import com.orbi.orbi_app.data.RouteRepository;
@@ -69,7 +74,7 @@ public class RouteDetailsActivity extends AppCompatActivity {
 
     private void setupRecyclerView() {
         rvWaypoints.setLayoutManager(new LinearLayoutManager(this));
-        summaryAdapter = new RouteSummaryAdapter();
+        summaryAdapter = new RouteSummaryAdapter(this::showEditRouteNameDialog);
         waypointAdapter = new WaypointAdapter();
         rvWaypoints.setAdapter(new ConcatAdapter(summaryAdapter, waypointAdapter));
     }
@@ -120,10 +125,63 @@ public class RouteDetailsActivity extends AppCompatActivity {
     }
 
     private void bindRouteData(Route route) {
-        toolbar.setTitle(getString(R.string.route_label) + " " + route.getCode());
+        String displayName = route.getDisplayName();
+        if (displayName.toLowerCase().startsWith("rota")) {
+            toolbar.setTitle(displayName);
+        } else {
+            toolbar.setTitle(getString(R.string.route_label) + " " + displayName);
+        }
         summaryAdapter.setRoute(route);
         waypointAdapter.setWaypoints(route.getWaypoints());
         configureActionButton();
+    }
+
+    private void showEditRouteNameDialog(Route route) {
+        if (route == null) return;
+
+        int padH = Math.round(24 * getResources().getDisplayMetrics().density);
+        int padV = Math.round(8 * getResources().getDisplayMetrics().density);
+
+        FrameLayout container = new FrameLayout(this);
+        container.setPadding(padH, padV, padH, 0);
+
+        TextInputLayout inputLayout = new TextInputLayout(this);
+        inputLayout.setHint(getString(R.string.edit_route_name_hint));
+
+        TextInputEditText editText = new TextInputEditText(inputLayout.getContext());
+        editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        editText.setSingleLine(true);
+        editText.setText(route.hasCustomName() ? route.getName() : route.getDisplayName());
+        if (editText.getText() != null) {
+            editText.setSelection(editText.getText().length());
+        }
+
+        inputLayout.addView(editText);
+        container.addView(inputLayout);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.edit_route_name_title)
+                .setView(container)
+                .setPositiveButton(R.string.btn_save, (dialog, which) -> {
+                    String newName = editText.getText() != null ? editText.getText().toString().trim() : "";
+                    repository.updateRouteName(this, route.getId(), newName, new RepositoryCallback<Route>() {
+                        @Override
+                        public void onSuccess(Route updated) {
+                            currentRoute = updated;
+                            bindRouteData(updated);
+                            Toast.makeText(RouteDetailsActivity.this, R.string.route_name_updated, Toast.LENGTH_SHORT).show();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            if (currentRoute != null) {
+                                bindRouteData(currentRoute);
+                            }
+                        }
+                    });
+                })
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show();
     }
 
     private void configureActionButton() {
@@ -159,12 +217,14 @@ public class RouteDetailsActivity extends AppCompatActivity {
             btnRouteAction.setEnabled(true);
             btnRouteAction.setOnClickListener(v -> openNavigationMap());
         } else {
-            // Rota ainda não iniciada -> Iniciar rota
+            // Rota só passa a contar como iniciada (IN_PROGRESS) assim que o ponto de retirada (P) for concluído
             btnRouteAction.setText(R.string.btn_start_route);
             btnRouteAction.setIconResource(R.drawable.ic_navigation);
             btnRouteAction.setEnabled(true);
             btnRouteAction.setOnClickListener(v -> {
-                repository.startRoute(this, routeId);
+                if (currentRoute.isPickupCompleted()) {
+                    repository.startRoute(this, routeId);
+                }
                 openNavigationMap();
             });
         }
