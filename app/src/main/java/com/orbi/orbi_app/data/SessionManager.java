@@ -3,6 +3,7 @@ package com.orbi.orbi_app.data;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.text.TextUtils;
 import android.util.Base64;
 
 import org.json.JSONObject;
@@ -16,7 +17,7 @@ public class SessionManager {
     private static final String KEY_DRIVER_NAME = "driver_name";
     private static final String KEY_DRIVER_EMAIL = "driver_email";
     private static final String KEY_DRIVER_USER_ID = "driver_user_id";
-    private static final String KEY_SERVER_URL = "server_url";
+    private static final String KEY_SERVER_URL = "api_server_url";
 
     public static final String DEFAULT_CLOUD_URL = "https://orbi-api-em6s.onrender.com/";
     public static final String DEFAULT_EMULATOR_URL = "http://10.0.2.2:8080/";
@@ -64,7 +65,17 @@ public class SessionManager {
     }
 
     public String getDriverUserId() {
-        return preferences.getString(KEY_DRIVER_USER_ID, "");
+        String userId = preferences.getString(KEY_DRIVER_USER_ID, "");
+        if (TextUtils.isEmpty(userId)) {
+            String token = getAuthToken();
+            if (!TextUtils.isEmpty(token)) {
+                userId = extractUserIdFromJwt(token);
+                if (!TextUtils.isEmpty(userId)) {
+                    preferences.edit().putString(KEY_DRIVER_USER_ID, userId).apply();
+                }
+            }
+        }
+        return userId;
     }
 
     public String getAuthToken() {
@@ -72,8 +83,8 @@ public class SessionManager {
     }
 
     public String getServerUrl() {
-        String defaultUrl = isEmulator() ? DEFAULT_EMULATOR_URL : DEFAULT_LAN_URL;
-        return preferences.getString(KEY_SERVER_URL, defaultUrl);
+        String saved = preferences.getString(KEY_SERVER_URL, null);
+        return TextUtils.isEmpty(saved) ? DEFAULT_SERVER_URL : saved;
     }
 
     public void setServerUrl(String url) {

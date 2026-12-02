@@ -92,6 +92,7 @@ import com.orbi.orbi_app.data.remote.dto.GeometryDto;
 import com.orbi.orbi_app.data.remote.dto.SegmentDto;
 import com.orbi.orbi_app.data.remote.dto.StepDto;
 import com.orbi.orbi_app.model.Route;
+import com.orbi.orbi_app.model.RouteStatus;
 import com.orbi.orbi_app.model.Waypoint;
 import com.orbi.orbi_app.model.WaypointStatus;
 import com.orbi.orbi_app.ui.home.HomeActivity;
@@ -1946,7 +1947,7 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
         } else {
             tvNavDistance.setText(String.format(Locale.getDefault(), "%.1f km", distKm));
         }
-        tvNavDuration.setText(String.format(Locale.getDefault(), "%d min", durationMinutes));
+        tvNavDuration.setText(Route.formatEstimateMinutes(durationMinutes));
         tvNavArrivalTime.setText(getString(R.string.nav_arrival_at, arrivalTime));
 
         // Atualiza dinamicamente a estimativa real da rota (trecho até a parada atual + paradas pendentes seguintes)
@@ -2153,7 +2154,10 @@ public class NavigationMapActivity extends AppCompatActivity implements OnMapRea
                 currentWaypoint.setStatus(WaypointStatus.DELIVERED);
                 currentWaypoint.setCompletedAt(System.currentTimeMillis());
                 if (wasPickupPoint) {
-                    // A rota só passa a contar como iniciada assim que o ponto de retirada (P) é concluído!
+                    // A rota passa para IN_PROGRESS ao concluir a retirada
+                    if (currentRoute != null) {
+                        currentRoute.setStatus(RouteStatus.IN_PROGRESS);
+                    }
                     repository.startRoute(NavigationMapActivity.this, routeId);
                     startNavigationUsageTimer();
                     Toast.makeText(NavigationMapActivity.this, R.string.pickup_completed_route_started, Toast.LENGTH_SHORT).show();

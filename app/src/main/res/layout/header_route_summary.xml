@@ -117,29 +117,11 @@
                     <TextView
                         android:id="@+id/tvStatDuration"
                         style="@style/Widget.Orbi.StatValue"
-                        tools:text="~95 min" />
+                        tools:text="1h 35min" />
 
                     <TextView
                         style="@style/Widget.Orbi.StatLabel"
                         android:text="@string/stat_duration" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/statCompletedDuration"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:focusable="true"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvStatCompletedDuration"
-                        style="@style/Widget.Orbi.StatValue"
-                        tools:text="42 min" />
-
-                    <TextView
-                        style="@style/Widget.Orbi.StatLabel"
-                        android:text="@string/stat_completed_duration" />
                 </LinearLayout>
             </LinearLayout>
 

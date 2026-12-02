@@ -40,24 +40,9 @@
     <string name="login_http_error">Não foi possível entrar (erro %1$d). Tente novamente.</string>
     <string name="login_offline_toast">Modo demonstração ativado</string>
     <string name="login_connection_failed_title">Sem conexão com o servidor</string>
-    <string name="login_connection_failed_message">Não foi possível alcançar %1$s.\n\nVerifique sua conexão ou o endereço do servidor.</string>
-    <string name="btn_change_server">Trocar servidor</string>
+    <string name="login_connection_failed_message">Não foi possível alcançar %1$s.\n\nVerifique sua conexão com a internet e tente novamente.</string>
     <string name="btn_demo">Modo demonstração</string>
     <string name="version_label">Versão %1$s</string>
-
-    <!-- Servidor -->
-    <string name="server_chip">Servidor: %1$s</string>
-    <string name="cd_server_chip">Servidor atual: %1$s. Toque para alterar.</string>
-    <string name="server_dialog_title">Servidor da Orbi API</string>
-    <string name="server_option_cloud">Nuvem (orbi-api-em6s.onrender.com)</string>
-    <string name="server_option_emulator">Local · Emulador (10.0.2.2:8080)</string>
-    <string name="server_option_lan">Local · Rede Wi-Fi (192.168.1.60:8080)</string>
-    <string name="server_option_localhost">Local · USB / ADB (localhost:8080)</string>
-    <string name="server_option_custom">Endereço personalizado…</string>
-    <string name="server_custom_title">Endereço personalizado</string>
-    <string name="server_custom_hint">URL do servidor</string>
-    <string name="server_custom_helper">Ex.: http://192.168.1.60:8080/</string>
-    <string name="server_saved">Servidor alterado para %1$s</string>
 
     <!-- Home / Rotas -->
     <string name="home_greeting">Olá, %1$s</string>
@@ -88,10 +73,10 @@
         <item quantity="one">%1$d parada</item>
         <item quantity="other">%1$d paradas</item>
     </plurals>
-    <string name="route_duration">~%1$d min</string>
+    <string name="route_duration">~%1$s</string>
     <string name="route_completed_duration">Tempo: %1$s</string>
     <string name="route_progress_fraction">%1$d/%2$d</string>
-    <string name="cd_route_card">Rota %1$s, %2$s. %3$s, cerca de %4$d minutos. %5$d de %6$d entregas concluídas. Toque para ver detalhes.</string>
+    <string name="cd_route_card">Rota %1$s, %2$s. %3$s, cerca de %4$s. %5$d de %6$d entregas concluídas. Toque para ver detalhes.</string>
 
     <!-- Detalhes da Rota -->
     <string name="route_details_title">Detalhes da rota</string>

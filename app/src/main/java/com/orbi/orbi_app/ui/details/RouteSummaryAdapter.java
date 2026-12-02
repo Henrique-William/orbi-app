@@ -75,11 +75,9 @@ public class RouteSummaryAdapter extends RecyclerView.Adapter<RouteSummaryAdapte
         private final TextView tvStatTotal;
         private final TextView tvStatCompleted;
         private final TextView tvStatDuration;
-        private final TextView tvStatCompletedDuration;
         private final View statTotal;
         private final View statCompleted;
         private final View statDuration;
-        private final View statCompletedDuration;
         private final LinearProgressIndicator progressBarDetails;
 
         SummaryViewHolder(@NonNull View itemView) {
@@ -90,11 +88,9 @@ public class RouteSummaryAdapter extends RecyclerView.Adapter<RouteSummaryAdapte
             tvStatTotal = itemView.findViewById(R.id.tvStatTotal);
             tvStatCompleted = itemView.findViewById(R.id.tvStatCompleted);
             tvStatDuration = itemView.findViewById(R.id.tvStatDuration);
-            tvStatCompletedDuration = itemView.findViewById(R.id.tvStatCompletedDuration);
             statTotal = itemView.findViewById(R.id.statTotal);
             statCompleted = itemView.findViewById(R.id.statCompleted);
             statDuration = itemView.findViewById(R.id.statDuration);
-            statCompletedDuration = itemView.findViewById(R.id.statCompletedDuration);
             progressBarDetails = itemView.findViewById(R.id.progressBarDetails);
         }
 
@@ -102,7 +98,6 @@ public class RouteSummaryAdapter extends RecyclerView.Adapter<RouteSummaryAdapte
             Context context = itemView.getContext();
             int total = route.getTotalWaypoints();
             int completed = route.getCompletedWaypoints();
-            int minutes = route.getEstimatedDurationMinutes();
             int percent = total > 0 ? (completed * 100) / total : 0;
 
             String displayName = route.getDisplayName();
@@ -119,24 +114,13 @@ public class RouteSummaryAdapter extends RecyclerView.Adapter<RouteSummaryAdapte
 
             tvStatTotal.setText(String.valueOf(total));
             tvStatCompleted.setText(String.valueOf(completed));
-            tvStatDuration.setText(context.getString(R.string.route_duration, minutes));
-
-            String completedDurationLabel = route.isCompletedDurationRecorded()
-                    ? route.getFormattedCompletedDuration()
-                    : context.getString(R.string.stat_duration_empty);
-            if (tvStatCompletedDuration != null) {
-                tvStatCompletedDuration.setText(completedDurationLabel);
-            }
+            String formattedEstimate = route.getFormattedEstimatedDuration();
+            tvStatDuration.setText(formattedEstimate);
 
             // Cada métrica é lida como "valor rótulo" por leitores de tela
             statTotal.setContentDescription(total + " " + context.getString(R.string.stat_stops));
             statCompleted.setContentDescription(completed + " " + context.getString(R.string.stat_completed));
-            statDuration.setContentDescription(context.getString(R.string.stat_duration) + " "
-                    + context.getString(R.string.route_duration, minutes));
-            if (statCompletedDuration != null) {
-                statCompletedDuration.setContentDescription(context.getString(R.string.stat_completed_duration) + " "
-                        + completedDurationLabel);
-            }
+            statDuration.setContentDescription(context.getString(R.string.stat_duration) + " " + formattedEstimate);
 
             progressBarDetails.setProgressCompat(percent, true);
             progressBarDetails.setContentDescription(context.getString(R.string.cd_route_progress, percent));
