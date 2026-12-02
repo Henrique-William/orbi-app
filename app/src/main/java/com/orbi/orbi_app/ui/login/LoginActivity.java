@@ -6,7 +6,6 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ProgressBar;
@@ -16,7 +15,6 @@ import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
@@ -36,13 +34,7 @@ import retrofit2.Response;
 
 public class LoginActivity extends AppCompatActivity {
 
-    private static final String SERVER_CLOUD = "https://orbi-api-em6s.onrender.com/";
-    private static final String SERVER_EMULATOR = SessionManager.DEFAULT_EMULATOR_URL;
-    private static final String SERVER_LAN = SessionManager.DEFAULT_LAN_URL;
-    private static final String SERVER_LOCAL = "http://localhost:8080/";
-
     private View rootLayout;
-    private Chip chipServerUrl;
     private TextInputLayout tilEmail;
     private TextInputLayout tilPassword;
     private TextInputEditText etEmail;
@@ -66,7 +58,6 @@ public class LoginActivity extends AppCompatActivity {
         setContentView(R.layout.activity_login);
 
         rootLayout = findViewById(R.id.rootLayout);
-        chipServerUrl = findViewById(R.id.chipServerUrl);
         tilEmail = findViewById(R.id.tilEmail);
         tilPassword = findViewById(R.id.tilPassword);
         etEmail = findViewById(R.id.etEmail);
@@ -78,8 +69,6 @@ public class LoginActivity extends AppCompatActivity {
         InsetsUtils.applyPadding(rootLayout, InsetsUtils.ALL, true);
 
         setupVersionLabel();
-        updateServerChipText();
-        chipServerUrl.setOnClickListener(v -> showServerConfigDialog());
 
         btnLogin.setOnClickListener(v -> performLogin());
 
@@ -103,68 +92,6 @@ public class LoginActivity extends AppCompatActivity {
         } catch (PackageManager.NameNotFoundException ignored) {
             findViewById(R.id.tvVersion).setVisibility(View.GONE);
         }
-    }
-
-    private void updateServerChipText() {
-        String host = sessionManager.getServerUrl()
-                .replace("https://", "")
-                .replace("http://", "")
-                .replaceAll("/+$", "");
-        chipServerUrl.setText(getString(R.string.server_chip, host));
-        chipServerUrl.setContentDescription(getString(R.string.cd_server_chip, host));
-    }
-
-    private void showServerConfigDialog() {
-        String[] options = {
-                getString(R.string.server_option_cloud),
-                getString(R.string.server_option_emulator),
-                getString(R.string.server_option_lan),
-                getString(R.string.server_option_localhost),
-                getString(R.string.server_option_custom)
-        };
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.server_dialog_title)
-                .setIcon(R.drawable.ic_dns)
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) {
-                        applyServer(SERVER_CLOUD);
-                    } else if (which == 1) {
-                        applyServer(SERVER_EMULATOR);
-                    } else if (which == 2) {
-                        applyServer(SERVER_LAN);
-                    } else if (which == 3) {
-                        applyServer(SERVER_LOCAL);
-                    } else {
-                        showCustomUrlPrompt();
-                    }
-                })
-                .setNegativeButton(R.string.btn_close, null)
-                .show();
-    }
-
-    private void showCustomUrlPrompt() {
-        View content = LayoutInflater.from(this).inflate(R.layout.dialog_server_url, null);
-        TextInputEditText input = content.findViewById(R.id.etServerUrl);
-        input.setText(sessionManager.getServerUrl());
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.server_custom_title)
-                .setView(content)
-                .setPositiveButton(R.string.btn_save, (dialog, which) -> {
-                    String customUrl = textOf(input);
-                    if (!TextUtils.isEmpty(customUrl)) {
-                        applyServer(customUrl);
-                    }
-                })
-                .setNegativeButton(R.string.btn_cancel, null)
-                .show();
-    }
-
-    private void applyServer(String url) {
-        ApiClient.setBaseUrl(url, this);
-        updateServerChipText();
-        Snackbar.make(rootLayout, getString(R.string.server_saved, url), Snackbar.LENGTH_SHORT).show();
     }
 
     private void performLogin() {
@@ -217,8 +144,7 @@ public class LoginActivity extends AppCompatActivity {
                         .setTitle(R.string.login_connection_failed_title)
                         .setMessage(getString(R.string.login_connection_failed_message, sessionManager.getServerUrl()))
                         .setPositiveButton(R.string.btn_retry, (d, w) -> performLogin())
-                        .setNegativeButton(R.string.btn_change_server, (d, w) -> showServerConfigDialog())
-                        .setNeutralButton(R.string.btn_close, null)
+                        .setNegativeButton(R.string.btn_close, null)
                         .show();
             }
         });
